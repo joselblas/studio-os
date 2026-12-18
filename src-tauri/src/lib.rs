@@ -1,0 +1,51 @@
+mod agents;
+mod commands;
+mod db;
+mod models;
+
+use db::Db;
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let app_dir = dirs_next();
+    std::fs::create_dir_all(&app_dir).expect("cannot create app data dir");
+    let conn = db::init(&app_dir);
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .manage(Db(std::sync::Mutex::new(conn)))
+        .invoke_handler(tauri::generate_handler![
+            commands::bootstrap,
+            commands::create_project,
+            commands::update_project,
+            commands::delete_project,
+            commands::create_task,
+            commands::update_task,
+            commands::delete_task,
+            commands::create_client,
+            commands::update_client,
+            commands::delete_client,
+            commands::create_idea,
+            commands::update_idea,
+            commands::delete_idea,
+            commands::create_calendar_event,
+            commands::delete_calendar_event,
+            commands::update_setting,
+            commands::run_agent_task,
+            commands::finish_run,
+            commands::approve_run,
+            commands::set_agent_status,
+            commands::clear_sample_data,
+            commands::reset_sample_data,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Studio OS");
+}
+
+fn dirs_next() -> std::path::PathBuf {
+    // Local-first: keep everything under the user's Application Support folder.
+    let base = std::env::var_os("HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    base.join("Library/Application Support/studio-os")
+}

@@ -1,0 +1,745 @@
+use crate::agents::{provider_from_settings, spawn_agent_run};
+use crate::db::{self, Db};
+use crate::models::*;
+use rusqlite::params;
+use std::collections::HashMap;
+use tauri::State;
+use uuid::Uuid;
+
+fn now() -> String {
+    chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string()
+}
+
+fn uid() -> String {
+    Uuid::new_v4().to_string()
+}
+
+#[tauri::command]
+pub fn bootstrap(db: State<Db>) -> Result<Bootstrap, String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+
+    let mut projects = vec![];
+    {
+        let mut stmt = conn
+            .prepare("SELECT id, name, department, status, client_id, description, priority, color, created_at, updated_at, is_sample FROM projects ORDER BY created_at")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(Project {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    department: r.get(2)?,
+                    status: r.get(3)?,
+                    client_id: r.get(4)?,
+                    description: r.get(5)?,
+                    priority: r.get(6)?,
+                    color: r.get(7)?,
+                    created_at: r.get(8)?,
+                    updated_at: r.get(9)?,
+                    is_sample: r.get::<_, i64>(10)? == 1,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            projects.push(row.map_err(|e| e.to_string())?);
+        }
+    }
+
+    let mut tasks = vec![];
+    {
+        let mut stmt = conn
+            .prepare("SELECT id, project_id, title, description, status, assigned_agent, priority, due, created_at, completed_at, is_sample FROM tasks ORDER BY created_at")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(Task {
+                    id: r.get(0)?,
+                    project_id: r.get(1)?,
+                    title: r.get(2)?,
+                    description: r.get(3)?,
+                    status: r.get(4)?,
+                    assigned_agent: r.get(5)?,
+                    priority: r.get(6)?,
+                    due: r.get(7)?,
+                    created_at: r.get(8)?,
+                    completed_at: r.get(9)?,
+                    is_sample: r.get::<_, i64>(10)? == 1,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            tasks.push(row.map_err(|e| e.to_string())?);
+        }
+    }
+
+    let mut clients = vec![];
+    {
+        let mut stmt = conn
+            .prepare("SELECT id, name, company, email, status, notes, created_at, is_sample FROM clients ORDER BY created_at")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(Client {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    company: r.get(2)?,
+                    email: r.get(3)?,
+                    status: r.get(4)?,
+                    notes: r.get(5)?,
+                    created_at: r.get(6)?,
+                    is_sample: r.get::<_, i64>(7)? == 1,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            clients.push(row.map_err(|e| e.to_string())?);
+        }
+    }
+
+    let mut ideas = vec![];
+    {
+        let mut stmt = conn
+            .prepare("SELECT id, title, body, tags, status, created_at, is_sample FROM ideas ORDER BY created_at")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(Idea {
+                    id: r.get(0)?,
+                    title: r.get(1)?,
+                    body: r.get(2)?,
+                    tags: r.get(3)?,
+                    status: r.get(4)?,
+                    created_at: r.get(5)?,
+                    is_sample: r.get::<_, i64>(6)? == 1,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            ideas.push(row.map_err(|e| e.to_string())?);
+        }
+    }
+
+    let mut agents = vec![];
+    {
+        let mut stmt = conn
+            .prepare("SELECT id, name, role, department, status, autonomy_level, provider, model, color, created_at FROM agents ORDER BY name")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(Agent {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    role: r.get(2)?,
+                    department: r.get(3)?,
+                    status: r.get(4)?,
+                    autonomy_level: r.get(5)?,
+                    provider: r.get(6)?,
+                    model: r.get(7)?,
+                    color: r.get(8)?,
+                    created_at: r.get(9)?,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            agents.push(row.map_err(|e| e.to_string())?);
+        }
+    }
+
+    let mut runs = vec![];
+    {
+        let mut stmt = conn
+            .prepare("SELECT id, agent_id, task_id, project_id, status, mode, started_at, finished_at, tokens_in, tokens_out, cost_estimate, cost_measured, output, progress FROM agent_runs ORDER BY started_at DESC LIMIT 200")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(AgentRun {
+                    id: r.get(0)?,
+                    agent_id: r.get(1)?,
+                    task_id: r.get(2)?,
+                    project_id: r.get(3)?,
+                    status: r.get(4)?,
+                    mode: r.get(5)?,
+                    started_at: r.get(6)?,
+                    finished_at: r.get(7)?,
+                    tokens_in: r.get(8)?,
+                    tokens_out: r.get(9)?,
+                    cost_estimate: r.get(10)?,
+                    cost_measured: r.get::<_, i64>(11)? == 1,
+                    output: r.get(12)?,
+                    progress: r.get(13)?,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            runs.push(row.map_err(|e| e.to_string())?);
+        }
+    }
+
+    let mut calendar = vec![];
+    {
+        let mut stmt = conn
+            .prepare("SELECT id, title, date, kind, notes, is_sample FROM calendar_events ORDER BY date")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(CalendarEvent {
+                    id: r.get(0)?,
+                    title: r.get(1)?,
+                    date: r.get(2)?,
+                    kind: r.get(3)?,
+                    notes: r.get(4)?,
+                    is_sample: r.get::<_, i64>(5)? == 1,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            calendar.push(row.map_err(|e| e.to_string())?);
+        }
+    }
+
+    let mut settings = HashMap::new();
+    {
+        let mut stmt = conn
+            .prepare("SELECT key, value FROM settings")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            let (k, v) = row.map_err(|e| e.to_string())?;
+            settings.insert(k, v);
+        }
+    }
+
+    Ok(Bootstrap {
+        projects,
+        tasks,
+        clients,
+        ideas,
+        agents,
+        runs,
+        calendar,
+        settings,
+    })
+}
+
+// ---------- Projects ----------
+
+#[tauri::command]
+pub fn create_project(
+    db: State<Db>,
+    name: String,
+    department: String,
+    client_id: Option<String>,
+    description: String,
+    priority: String,
+) -> Result<Project, String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    let id = uid();
+    let t = now();
+    conn.execute(
+        "INSERT INTO projects (id, name, department, status, client_id, description, priority, created_at, updated_at, is_sample)
+         VALUES (?1, ?2, ?3, 'planning', ?4, ?5, ?6, ?7, ?7, 0)",
+        params![id, name, department, client_id, description, priority, t],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(Project {
+        id,
+        name,
+        department,
+        status: "planning".into(),
+        client_id,
+        description,
+        priority,
+        color: None,
+        created_at: t.clone(),
+        updated_at: t,
+        is_sample: false,
+    })
+}
+
+#[tauri::command]
+pub fn update_project(
+    db: State<Db>,
+    id: String,
+    name: Option<String>,
+    department: Option<String>,
+    status: Option<String>,
+    client_id: Option<String>,
+    description: Option<String>,
+    priority: Option<String>,
+) -> Result<(), String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    let mut sets = vec!["updated_at = ?1".to_string()];
+    let mut values: Vec<Box<dyn rusqlite::types::ToSql>> = vec![Box::new(now())];
+    let mut idx = 2;
+    if let Some(v) = name {
+        sets.push(format!("name = ?{idx}"));
+        values.push(Box::new(v));
+        idx += 1;
+    }
+    if let Some(v) = department {
+        sets.push(format!("department = ?{idx}"));
+        values.push(Box::new(v));
+        idx += 1;
+    }
+    if let Some(v) = status {
+        sets.push(format!("status = ?{idx}"));
+        values.push(Box::new(v));
+        idx += 1;
+    }
+    if let Some(v) = client_id {
+        sets.push(format!("client_id = ?{idx}"));
+        values.push(Box::new(v));
+        idx += 1;
+    }
+    if let Some(v) = description {
+        sets.push(format!("description = ?{idx}"));
+        values.push(Box::new(v));
+        idx += 1;
+    }
+    if let Some(v) = priority {
+        sets.push(format!("priority = ?{idx}"));
+        values.push(Box::new(v));
+        idx += 1;
+    }
+    let sql = format!("UPDATE projects SET {} WHERE id = ?{}", sets.join(", "), idx);
+    let mut all: Vec<Box<dyn rusqlite::types::ToSql>> = vec![Box::new(id)];
+    all.extend(values);
+    let params_ref: Vec<&dyn rusqlite::types::ToSql> = all.iter().map(|b| b.as_ref()).collect();
+    conn.execute(&sql, rusqlite::params_from_iter(params_ref)).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn delete_project(db: State<Db>, id: String) -> Result<(), String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    conn.execute("DELETE FROM tasks WHERE project_id = ?1", params![id])
+        .map_err(|e| e.to_string())?;
+    conn.execute("DELETE FROM projects WHERE id = ?1", params![id])
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+// ---------- Tasks ----------
+
+#[tauri::command]
+pub fn create_task(
+    db: State<Db>,
+    project_id: String,
+    title: String,
+    description: String,
+    priority: String,
+    assigned_agent: Option<String>,
+) -> Result<Task, String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    let id = uid();
+    let t = now();
+    let status = if assigned_agent.is_some() { "assigned" } else { "backlog" };
+    conn.execute(
+        "INSERT INTO tasks (id, project_id, title, description, status, assigned_agent, priority, created_at, is_sample)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0)",
+        params![id, project_id, title, description, status, assigned_agent, priority, t],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(Task {
+        id,
+        project_id,
+        title,
+        description,
+        status: status.into(),
+        assigned_agent,
+        priority,
+        due: None,
+        created_at: t,
+        completed_at: None,
+        is_sample: false,
+    })
+}
+
+#[tauri::command]
+pub fn update_task(
+    db: State<Db>,
+    id: String,
+    title: Option<String>,
+    description: Option<String>,
+    status: Option<String>,
+    priority: Option<String>,
+    assigned_agent: Option<String>,
+) -> Result<(), String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    let mut sets = vec![];
+    let mut values: Vec<Box<dyn rusqlite::types::ToSql>> = vec![];
+    let mut idx = 1;
+    if let Some(v) = title {
+        sets.push(format!("title = ?{idx}"));
+        values.push(Box::new(v));
+        idx += 1;
+    }
+    if let Some(v) = description {
+        sets.push(format!("description = ?{idx}"));
+        values.push(Box::new(v));
+        idx += 1;
+    }
+    if let Some(v) = status {
+        sets.push(format!("status = ?{idx}"));
+        let is_done = v == "done";
+        values.push(Box::new(v));
+        idx += 1;
+        if is_done {
+            sets.push(format!("completed_at = ?{idx}"));
+            values.push(Box::new(now()));
+            idx += 1;
+        }
+    }
+    if let Some(v) = priority {
+        sets.push(format!("priority = ?{idx}"));
+        values.push(Box::new(v));
+        idx += 1;
+    }
+    if let Some(v) = assigned_agent {
+        sets.push(format!("assigned_agent = ?{idx}"));
+        values.push(Box::new(v));
+        idx += 1;
+    }
+    if sets.is_empty() {
+        return Ok(());
+    }
+    let sql = format!("UPDATE tasks SET {} WHERE id = ?{}", sets.join(", "), idx);
+    let mut all: Vec<Box<dyn rusqlite::types::ToSql>> = vec![Box::new(id)];
+    all.extend(values);
+    let params_ref: Vec<&dyn rusqlite::types::ToSql> = all.iter().map(|b| b.as_ref()).collect();
+    conn.execute(&sql, rusqlite::params_from_iter(params_ref)).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn delete_task(db: State<Db>, id: String) -> Result<(), String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    conn.execute("DELETE FROM tasks WHERE id = ?1", params![id])
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+// ---------- Clients ----------
+
+#[tauri::command]
+pub fn create_client(
+    db: State<Db>,
+    name: String,
+    company: String,
+    email: String,
+    notes: String,
+) -> Result<Client, String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    let id = uid();
+    let t = now();
+    conn.execute(
+        "INSERT INTO clients (id, name, company, email, status, notes, created_at, is_sample)
+         VALUES (?1, ?2, ?3, ?4, 'active', ?5, ?6, 0)",
+        params![id, name, company, email, notes, t],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(Client {
+        id,
+        name,
+        company,
+        email,
+        status: "active".into(),
+        notes,
+        created_at: t,
+        is_sample: false,
+    })
+}
+
+#[tauri::command]
+pub fn update_client(
+    db: State<Db>,
+    id: String,
+    name: Option<String>,
+    company: Option<String>,
+    email: Option<String>,
+    status: Option<String>,
+    notes: Option<String>,
+) -> Result<(), String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    let mut sets = vec![];
+    let mut values: Vec<Box<dyn rusqlite::types::ToSql>> = vec![];
+    let mut idx = 1;
+    for (col, v) in [
+        ("name", name),
+        ("company", company),
+        ("email", email),
+        ("status", status),
+        ("notes", notes),
+    ] {
+        if let Some(v) = v {
+            sets.push(format!("{col} = ?{idx}"));
+            values.push(Box::new(v));
+            idx += 1;
+        }
+    }
+    if sets.is_empty() {
+        return Ok(());
+    }
+    let sql = format!("UPDATE clients SET {} WHERE id = ?{}", sets.join(", "), idx);
+    let mut all: Vec<Box<dyn rusqlite::types::ToSql>> = vec![Box::new(id)];
+    all.extend(values);
+    let params_ref: Vec<&dyn rusqlite::types::ToSql> = all.iter().map(|b| b.as_ref()).collect();
+    conn.execute(&sql, rusqlite::params_from_iter(params_ref)).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn delete_client(db: State<Db>, id: String) -> Result<(), String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    conn.execute("DELETE FROM clients WHERE id = ?1", params![id])
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+// ---------- Ideas ----------
+
+#[tauri::command]
+pub fn create_idea(db: State<Db>, title: String, body: String, tags: String) -> Result<Idea, String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    let id = uid();
+    let t = now();
+    conn.execute(
+        "INSERT INTO ideas (id, title, body, tags, status, created_at, is_sample) VALUES (?1, ?2, ?3, ?4, 'spark', ?5, 0)",
+        params![id, title, body, tags, t],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(Idea {
+        id,
+        title,
+        body,
+        tags,
+        status: "spark".into(),
+        created_at: t,
+        is_sample: false,
+    })
+}
+
+#[tauri::command]
+pub fn update_idea(db: State<Db>, id: String, status: Option<String>, title: Option<String>, body: Option<String>) -> Result<(), String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    let mut sets = vec![];
+    let mut values: Vec<Box<dyn rusqlite::types::ToSql>> = vec![];
+    let mut idx = 1;
+    for (col, v) in [("status", status), ("title", title), ("body", body)] {
+        if let Some(v) = v {
+            sets.push(format!("{col} = ?{idx}"));
+            values.push(Box::new(v));
+            idx += 1;
+        }
+    }
+    if sets.is_empty() {
+        return Ok(());
+    }
+    let sql = format!("UPDATE ideas SET {} WHERE id = ?{}", sets.join(", "), idx);
+    let mut all: Vec<Box<dyn rusqlite::types::ToSql>> = vec![Box::new(id)];
+    all.extend(values);
+    let params_ref: Vec<&dyn rusqlite::types::ToSql> = all.iter().map(|b| b.as_ref()).collect();
+    conn.execute(&sql, rusqlite::params_from_iter(params_ref)).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn delete_idea(db: State<Db>, id: String) -> Result<(), String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    conn.execute("DELETE FROM ideas WHERE id = ?1", params![id])
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+// ---------- Calendar ----------
+
+#[tauri::command]
+pub fn create_calendar_event(
+    db: State<Db>,
+    title: String,
+    date: String,
+    kind: String,
+    notes: String,
+) -> Result<CalendarEvent, String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    let id = uid();
+    conn.execute(
+        "INSERT INTO calendar_events (id, title, date, kind, notes, is_sample) VALUES (?1, ?2, ?3, ?4, ?5, 0)",
+        params![id, title, date, kind, notes],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(CalendarEvent {
+        id,
+        title,
+        date,
+        kind,
+        notes,
+        is_sample: false,
+    })
+}
+
+#[tauri::command]
+pub fn delete_calendar_event(db: State<Db>, id: String) -> Result<(), String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    conn.execute("DELETE FROM calendar_events WHERE id = ?1", params![id])
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+// ---------- Settings ----------
+
+#[tauri::command]
+pub fn update_setting(db: State<Db>, key: String, value: String) -> Result<(), String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    db::set_setting(&conn, &key, &value);
+    Ok(())
+}
+
+// ---------- Agents ----------
+
+#[tauri::command]
+pub fn run_agent_task(
+    app: tauri::AppHandle,
+    db: State<Db>,
+    agent_id: String,
+    task_id: Option<String>,
+    project_id: Option<String>,
+) -> Result<String, String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+
+    let agent = conn
+        .query_row(
+            "SELECT name, role, autonomy_level FROM agents WHERE id = ?1",
+            params![agent_id],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i32>(2)?)),
+        )
+        .map_err(|e| e.to_string())?;
+
+    let task_title = match &task_id {
+        Some(tid) => conn
+            .query_row("SELECT title FROM tasks WHERE id = ?1", params![tid], |r| r.get::<_, String>(0))
+            .ok(),
+        None => None,
+    };
+
+    let prompt = match &task_title {
+        Some(title) => format!(
+            "You are {}, the {} of this studio. Task: {}. Produce a useful working result.",
+            agent.0, agent.1, title
+        ),
+        None => format!(
+            "You are {}, the {} of this studio. Produce a short status update on current studio work.",
+            agent.0, agent.1
+        ),
+    };
+
+    let run_id = uid();
+    conn.execute(
+        "INSERT INTO agent_runs (id, agent_id, task_id, project_id, status, mode, started_at, progress)
+         VALUES (?1, ?2, ?3, ?4, 'running', 'simulated', ?5, 'starting')",
+        params![run_id, agent_id, task_id, project_id, now()],
+    )
+    .map_err(|e| e.to_string())?;
+
+    conn.execute("UPDATE agents SET status = 'working' WHERE id = ?1", params![agent_id])
+        .map_err(|e| e.to_string())?;
+
+    let autonomy = agent.2;
+    let provider = provider_from_settings(&|key: &str| db::get_setting(&conn, key));
+    drop(conn);
+
+    spawn_agent_run(app, run_id.clone(), agent_id, task_id, prompt, autonomy, provider);
+    Ok(run_id)
+}
+
+#[tauri::command]
+pub fn finish_run(
+    db: State<Db>,
+    run_id: String,
+    status: String,
+    output: Option<String>,
+    tokens_in: Option<i64>,
+    tokens_out: Option<i64>,
+    cost_estimate: Option<f64>,
+    measured: bool,
+) -> Result<(), String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    conn.execute(
+        "UPDATE agent_runs SET status = ?1, output = COALESCE(?2, output), tokens_in = COALESCE(?3, tokens_in), tokens_out = COALESCE(?4, tokens_out), cost_estimate = COALESCE(?5, cost_estimate), cost_measured = ?6, finished_at = ?7, progress = 'completed' WHERE id = ?8",
+        params![status, output, tokens_in, tokens_out, cost_estimate, measured as i64, now(), run_id],
+    )
+    .map_err(|e| e.to_string())?;
+
+    // Free the agent when the run reaches a terminal state.
+    let agent_id: Option<String> = conn
+        .query_row("SELECT agent_id FROM agent_runs WHERE id = ?1", params![run_id], |r| r.get(0))
+        .ok();
+    if let Some(aid) = agent_id {
+        conn.execute("UPDATE agents SET status = 'idle' WHERE id = ?1", params![aid])
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn approve_run(db: State<Db>, run_id: String, approve: bool) -> Result<(), String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    let status = if approve { "approved" } else { "rejected" };
+    conn.execute(
+        "UPDATE agent_runs SET status = ?1, finished_at = ?2 WHERE id = ?3",
+        params![status, now(), run_id],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_agent_status(db: State<Db>, agent_id: String, status: String) -> Result<(), String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    conn.execute("UPDATE agents SET status = ?1 WHERE id = ?2", params![status, agent_id])
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+// ---------- Sample data ----------
+
+#[tauri::command]
+pub fn clear_sample_data(db: State<Db>) -> Result<(), String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    conn.execute_batch(
+        "DELETE FROM tasks WHERE is_sample = 1;
+         DELETE FROM projects WHERE is_sample = 1;
+         DELETE FROM clients WHERE is_sample = 1;
+         DELETE FROM ideas WHERE is_sample = 1;
+         DELETE FROM calendar_events WHERE is_sample = 1;
+         DELETE FROM agent_runs WHERE id IN (SELECT id FROM agent_runs);",
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn reset_sample_data(db: State<Db>) -> Result<(), String> {
+    let app_dir = {
+        let conn = db.0.lock().map_err(|e| e.to_string())?;
+        conn.execute_batch(
+            "DELETE FROM tasks;
+             DELETE FROM projects;
+             DELETE FROM clients;
+             DELETE FROM ideas;
+             DELETE FROM calendar_events;
+             DELETE FROM agent_runs;
+             DELETE FROM agents;",
+        )
+        .map_err(|e| e.to_string())?;
+        std::path::PathBuf::from(conn.path().ok_or("no db path")?)
+            .parent()
+            .unwrap()
+            .to_path_buf()
+    };
+    let conn = crate::db::init(&app_dir);
+    crate::db::seed_data(&conn);
+    Ok(())
+}
