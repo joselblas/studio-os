@@ -22,6 +22,8 @@ pub fn init(app_dir: &std::path::Path) -> Connection {
     .expect("failed to set pragmas");
     migrate(&conn);
     seed(&conn);
+    crate::lab::migrate(&conn);
+    crate::lab::ensure_project(&conn);
     conn
 }
 

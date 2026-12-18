@@ -84,4 +84,15 @@ export const api = {
   clearSampleData: () => invoke("clear_sample_data"),
 
   resetSampleData: () => invoke("reset_sample_data"),
+
+  // AI Model TestSuite
+  labOverview: (runId?: string) => invoke<any>("lab_overview", { runId: runId ?? null }),
+  labDiscover: () => invoke<any>("lab_discover"),
+  labCheckModel: (model: string) => invoke<any>("lab_check_model", { model }),
+  labCheckRayito: () => invoke<any>("lab_check_rayito"),
+  labRun: (models: string[], scenarios: string[], reps: number) =>
+    invoke<string[]>("lab_run", { models, scenarios, reps }),
+  labCancel: (runId: string) => invoke("lab_cancel", { runId }),
+  labReview: (runId: string, verdict: string, comment: string, overrideScore: number | null) =>
+    invoke("lab_review", { runId, verdict, comment, overrideScore }),
 };

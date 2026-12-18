@@ -10,6 +10,7 @@ import { ControlRoomView } from "./views/ControlRoomView";
 import { ClientsView } from "./views/ClientsView";
 import { CalendarView } from "./views/CalendarView";
 import { IdeasView } from "./views/IdeasView";
+import { LabView } from "./views/LabView";
 import { SettingsView } from "./views/SettingsView";
 import { Icon } from "./components/Icon";
 
@@ -19,6 +20,7 @@ type ViewId =
   | "tasks"
   | "agents"
   | "control"
+  | "lab"
   | "clients"
   | "calendar"
   | "ideas"
@@ -30,6 +32,7 @@ const NAV: { id: ViewId; label: string; icon: string }[] = [
   { id: "tasks", label: "Tasks", icon: "tasks" },
   { id: "agents", label: "Agents", icon: "agents" },
   { id: "control", label: "Control Room", icon: "control" },
+  { id: "lab", label: "AI Lab", icon: "lab" },
   { id: "clients", label: "Clients", icon: "clients" },
   { id: "calendar", label: "Calendar", icon: "calendar" },
   { id: "ideas", label: "Ideas", icon: "ideas" },
@@ -183,6 +186,7 @@ export default function App() {
             setSelectedAgent={setSelectedAgent}
             onReload={reload}
             showToast={showToast}
+            openLab={() => setView("lab")}
           />
         )}
         {view === "projects" && (
@@ -208,6 +212,7 @@ export default function App() {
         {view === "control" && (
           <ControlRoomView data={data} activeRuns={activeRuns} onReload={reload} showToast={showToast} />
         )}
+        {view === "lab" && <LabView showToast={showToast} />}
         {view === "clients" && <ClientsView data={data} onReload={reload} showToast={showToast} />}
         {view === "calendar" && <CalendarView data={data} onReload={reload} showToast={showToast} />}
         {view === "ideas" && <IdeasView data={data} onReload={reload} showToast={showToast} />}

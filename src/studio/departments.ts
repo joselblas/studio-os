@@ -15,6 +15,7 @@ export const DEPARTMENTS: Department[] = [
   { id: "design", name: "Design Studio", short: "DESIGN", color: "#ec4899", x: -10, z: 5 },
   { id: "clients", name: "Client Services", short: "CLIENTS", color: "#10b981", x: 0, z: 5 },
   { id: "media", name: "Media & Social", short: "MEDIA", color: "#f59e0b", x: 10, z: 5 },
+  { id: "ai", name: "AI Lab (R&D)", short: "AI LAB", color: "#22d3ee", x: 0, z: 15 },
 ];
 
 export const DEPT_MAP: Record<string, Department> = Object.fromEntries(

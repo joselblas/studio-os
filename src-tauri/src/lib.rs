@@ -1,6 +1,9 @@
 mod agents;
 mod commands;
 mod db;
+mod lab;
+mod lab_commands;
+mod lab_scenarios;
 mod models;
 
 use db::Db;
@@ -14,6 +17,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(Db(std::sync::Mutex::new(conn)))
+        .manage(lab::LabState::default())
         .invoke_handler(tauri::generate_handler![
             commands::bootstrap,
             commands::create_project,
@@ -37,6 +41,13 @@ pub fn run() {
             commands::set_agent_status,
             commands::clear_sample_data,
             commands::reset_sample_data,
+            lab_commands::lab_overview,
+            lab_commands::lab_discover,
+            lab_commands::lab_check_model,
+            lab_commands::lab_check_rayito,
+            lab_commands::lab_run,
+            lab_commands::lab_cancel,
+            lab_commands::lab_review,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Studio OS");

@@ -73,8 +73,8 @@ export function createStudioScene(
     0.1,
     200
   );
-  camera.position.set(18, 17, 18);
-  camera.lookAt(0, 0, 0);
+  camera.position.set(18, 17, 21);
+  camera.lookAt(0, 0, 3);
 
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
@@ -109,16 +109,16 @@ export function createStudioScene(
 
   // ---------- ground platform ----------
   const platform = new THREE.Mesh(
-    new THREE.BoxGeometry(34, 0.5, 24),
+    new THREE.BoxGeometry(34, 0.5, 34),
     matte("#17161f", { roughness: 0.95 })
   );
-  platform.position.y = -0.25;
+  platform.position.set(0, -0.25, 5);
   platform.receiveShadow = true;
   scene.add(platform);
 
   // subtle grid lines on the platform
   const grid = new THREE.GridHelper(34, 34, 0x2a2836, 0x211f2b);
-  grid.position.y = 0.011;
+  grid.position.set(0, 0.011, 5);
   (grid.material as THREE.Material).transparent = true;
   (grid.material as THREE.Material).opacity = 0.35;
   scene.add(grid);
@@ -471,7 +471,7 @@ export function createStudioScene(
     },
     focusDepartment(deptId) {
       if (!deptId) {
-        controls.target.set(0, 0, 0);
+        controls.target.set(0, 0, 3);
         return;
       }
       const dept = DEPT_MAP[deptId];
