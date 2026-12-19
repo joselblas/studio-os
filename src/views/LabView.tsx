@@ -432,33 +432,13 @@ function CompareTable({ ov, onOpen }: { ov: any; onOpen: (id: string) => void })
 function Results({ ov, onOpen }: { ov: any; onOpen: (id: string) => void }) {
   const lb = ov.leaderboard;
   const [filter, setFilter] = useState("");
-  const names: Record<string, string> = { repository_understanding: "Repository understanding", debugging: "Programming and debugging", reasoning: "Reasoning and research", autonomous_tool_use: "Autonomous tool use" };
   const hl = lb.highlights;
   const line = (label: string, h: any, f: (h: any) => string) => (
     <div className="mini-row"><span>{label}</span><span className="meta">{h ? `${h.model} — ${f(h)}` : "no evidence yet"}</span></div>
   );
   return (
     <>
-      <div className="card">
-        <h4 className="lab-h">Best model per task type</h4>
-        <div className="lab-note">{lb.note}</div>
-        {lb.categories.map((c: any) => (
-          <div key={c.category} className="lab-cat">
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <b>{names[c.category]} (Test {c.scenario})</b>
-              <span className="badge" style={{ color: c.leader_is_declared_winner ? "var(--green)" : "var(--accent)" }}>{c.evidence}</span>
-            </div>
-            {c.ranking.filter((x: any) => !filter || x.model.includes(filter)).map((x: any, i: number) => (
-              <div className="mini-row" key={x.model}>
-                <span>{i + 1}. {x.model}</span>
-                <span className="meta">mean {pct(x.mean_score)}/100 · {x.runs} run(s) · completed {(x.completed_rate * 100).toFixed(0)}% · {ms(x.mean_wall_ms)}</span>
-              </div>
-            ))}
-            {c.ranking.length === 0 && <div className="lab-note">Not run yet.</div>}
-          </div>
-        ))}
-        <div className="lab-note" style={{ marginTop: 8 }}>Not yet implemented as scenarios: visual understanding, design critique, long context, multi-agent, creative generation, browser automation.</div>
-      </div>
+      <Intelligence intel={ov.intelligence} filter={filter} />
       <div className="card" style={{ marginTop: 16 }}>
         <h4 className="lab-h">Highlights (evidence-limited)</h4>
         {line("Fastest (among models averaging 70+)", hl.fastest_among_scoring_70_plus, (h) => `${ms(h.value)} on Test ${h.scenario}, n=${h.runs}`)}
@@ -563,5 +543,92 @@ function RunDetail({ run, onReview }: { run: any; onReview: (v: string, c: strin
         <button className="btn small danger" onClick={() => onReview("reject", comment, override ? Number(override) : null)}>Reject</button>
       </div>
     </div>
+  );
+}
+
+const EVIDENCE_COLOR: Record<string, string> = { supported: "var(--green)", provisional: "var(--accent)", insufficient: "var(--red)", no_data: "var(--text-faint)", fair: "var(--green)", indicative: "var(--accent)" };
+const rate = (n?: number | null) => (n == null ? "unavailable" : `${(n * 100).toFixed(0)}%`);
+
+function Intelligence({ intel, filter }: { intel: any; filter: string }) {
+  if (!intel) return null;
+  const cmp: any[] = intel.round_comparison.filter((c: any) => !filter || c.model.includes(filter));
+  const multi = cmp.filter((c) => c.rounds.length > 1);
+  return (
+    <>
+      <div className="card">
+        <h4 className="lab-h">Model Intelligence: which model for which task</h4>
+        <div className="lab-note">{intel.method}</div>
+        {intel.tasks.map((t: any) => (
+          <div key={t.scenario} className="lab-cat">
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
+              <b>{t.name} (Test {t.scenario})</b>
+              <span className="badge" style={{ color: EVIDENCE_COLOR[t.status] }}>{t.status.replace("_", " ")}</span>
+            </div>
+            <div className="lab-note">
+              {t.recommended ? <>Recommended: <b>{t.recommended}</b>{t.lead_gap != null ? ` (lead ${t.lead_gap.toFixed(1)} points over next)` : ""}. </> : "No recommendation. "}
+              {t.note}
+            </div>
+            {t.ranking.filter((x: any) => !filter || x.model.includes(filter)).map((x: any, i: number) => (
+              <div className="mini-row" key={x.model}>
+                <span>{i + 1}. {x.model} <span className="lab-note">({x.locality})</span></span>
+                <span className="meta">
+                  mean {pct(x.mean_score)}/100 · n={x.runs} ({x.evidence}) · completed {rate(x.completion_rate)} · tools OK {rate(x.tool_reliability)} · {ms(x.mean_wall_ms)} · cost {x.cost_total == null ? "unavailable" : `$${x.cost_total.toFixed(4)} (${x.cost_source})`}
+                </span>
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+      {intel.blocked.length > 0 && (
+        <div className="card" style={{ marginTop: 16 }}>
+          <h4 className="lab-h">Blocked by the provider (not counted against the model)</h4>
+          {intel.blocked.map((b: any, i: number) => (
+            <div className="mini-row" key={i}>
+              <span>{b.model} · Test {b.scenario} · round {b.round}</span>
+              <span className="meta">{b.reason}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="card" style={{ marginTop: 16 }}>
+        <h4 className="lab-h">Per model overall</h4>
+        <table className="lab-table">
+          <thead><tr><th>Model</th><th>Where</th><th>Runs</th><th>Evidence</th><th>Mean score</th><th>Completion</th><th>Tool reliability</th><th>Mean time</th><th>Cost</th></tr></thead>
+          <tbody>
+            {intel.models.filter((m: any) => !filter || m.model.includes(filter)).map((m: any) => (
+              <tr key={m.model}>
+                <td>{m.model}</td><td>{m.locality}</td><td>{m.runs}</td>
+                <td><span style={{ color: EVIDENCE_COLOR[m.evidence] }}>{m.evidence}</span></td>
+                <td>{pct(m.mean_score)}</td><td>{rate(m.completion_rate)}</td><td>{rate(m.tool_reliability)} ({m.tool_calls} calls)</td>
+                <td>{ms(m.mean_wall_ms)}</td><td>{m.cost_total == null ? "unavailable" : `$${m.cost_total.toFixed(4)}`}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {intel.models.length === 0 && <div className="lab-note">No benchmark runs yet.</div>}
+      </div>
+      <div className="card" style={{ marginTop: 16 }}>
+        <h4 className="lab-h">Round comparison (current round: {intel.current_round})</h4>
+        {multi.length === 0 ? (
+          <div className="lab-note">No model x test has been measured in more than one round yet. Round 1 is the historical baseline.</div>
+        ) : (
+          <table className="lab-table">
+            <thead><tr><th>Model</th><th>Test</th><th>Round</th><th>n</th><th>Score</th><th>Completion</th><th>Tools OK</th><th>Time</th></tr></thead>
+            <tbody>
+              {multi.flatMap((c) => c.rounds.map((r: any, i: number) => (
+                <tr key={`${c.model}${c.scenario}${r.round}`}>
+                  <td>{i === 0 ? c.model : ""}</td><td>{i === 0 ? c.scenario : ""}</td><td>{r.round}</td><td>{r.runs}</td>
+                  <td>{pct(r.mean_score)}</td><td>{rate(r.completion_rate)}</td><td>{rate(r.tool_reliability)}</td><td>{ms(r.mean_wall_ms)}</td>
+                </tr>
+              )))}
+            </tbody>
+          </table>
+        )}
+        <div className="lab-note" style={{ marginTop: 8 }}>
+          Round-2-only results (no baseline): {cmp.filter((c) => c.rounds.length === 1 && c.rounds[0].round > 1).map((c) => `${c.model.split("/")[1]} ${c.scenario}`).join(", ") || "none"}.
+          Not yet implemented as scenarios: visual understanding, design critique, long context, multi-agent, creative generation, browser automation.
+        </div>
+      </div>
+    </>
   );
 }

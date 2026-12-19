@@ -53,3 +53,6 @@ everywhere. Clear or reset it from Settings.
   listens, persists terminal states via `finish_run`, and refreshes.
 
 See `OVERNIGHT_REPORT.md` for the build report, known limitations and next steps.
+## Releases and updates
+
+Version 0.2.0 adds in-app updates (Settings > About) verified with a signing key. See `docs/RELEASING.md` for the signing setup, required GitHub secrets and the release steps, and `CHANGELOG.md` for what changed.

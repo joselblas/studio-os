@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { check } from "@tauri-apps/plugin-updater";
 import { api } from "./api";
 import type { AgentRun, Bootstrap, RunUpdate } from "./types";
 import { StudioView } from "./views/StudioView";
@@ -68,6 +69,17 @@ export default function App() {
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 2600);
   }, []);
+
+  // Silent update check on launch (can be turned off in Settings > General). Failures are not shown.
+  const updateChecked = useRef(false);
+  const autoCheck = data ? data.settings.auto_update_check !== "0" : false;
+  useEffect(() => {
+    if (!data || !autoCheck || updateChecked.current) return;
+    updateChecked.current = true;
+    check()
+      .then((u) => u && showToast(`Update ${u.version} available. See Settings > About.`))
+      .catch(() => {});
+  }, [data, autoCheck, showToast]);
 
   // Listen for agent run updates from the Rust simulation/provider threads.
   useEffect(() => {

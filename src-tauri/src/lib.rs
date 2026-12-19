@@ -5,6 +5,7 @@ mod lab;
 mod lab_commands;
 mod lab_scenarios;
 mod models;
+mod settings_commands;
 
 use db::Db;
 
@@ -16,6 +17,8 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .manage(Db(std::sync::Mutex::new(conn)))
         .manage(lab::LabState::default())
         .invoke_handler(tauri::generate_handler![
@@ -39,8 +42,11 @@ pub fn run() {
             commands::finish_run,
             commands::approve_run,
             commands::set_agent_status,
+            commands::set_agent_autonomy,
             commands::clear_sample_data,
-            commands::reset_sample_data,
+            settings_commands::app_info,
+            settings_commands::usage_summary,
+            settings_commands::workspace_info,
             lab_commands::lab_overview,
             lab_commands::lab_discover,
             lab_commands::lab_check_model,

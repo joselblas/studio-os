@@ -17,11 +17,13 @@ fn uid() -> String {
 #[tauri::command]
 pub fn bootstrap(db: State<Db>) -> Result<Bootstrap, String> {
     let conn = db.0.lock().map_err(|e| e.to_string())?;
+    // Demo rows stay in the file (nothing is deleted) but are hidden unless the user opts in.
+    let flt = if crate::db::get_setting(&conn, "show_sample_data").as_deref() == Some("1") { "" } else { "WHERE is_sample = 0 " };
 
     let mut projects = vec![];
     {
         let mut stmt = conn
-            .prepare("SELECT id, name, department, status, client_id, description, priority, color, created_at, updated_at, is_sample FROM projects ORDER BY created_at")
+            .prepare(&format!("SELECT id, name, department, status, client_id, description, priority, color, created_at, updated_at, is_sample FROM projects {flt}ORDER BY created_at"))
             .map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map([], |r| {
@@ -48,7 +50,7 @@ pub fn bootstrap(db: State<Db>) -> Result<Bootstrap, String> {
     let mut tasks = vec![];
     {
         let mut stmt = conn
-            .prepare("SELECT id, project_id, title, description, status, assigned_agent, priority, due, created_at, completed_at, is_sample FROM tasks ORDER BY created_at")
+            .prepare(&format!("SELECT id, project_id, title, description, status, assigned_agent, priority, due, created_at, completed_at, is_sample FROM tasks {flt}ORDER BY created_at"))
             .map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map([], |r| {
@@ -75,7 +77,7 @@ pub fn bootstrap(db: State<Db>) -> Result<Bootstrap, String> {
     let mut clients = vec![];
     {
         let mut stmt = conn
-            .prepare("SELECT id, name, company, email, status, notes, created_at, is_sample FROM clients ORDER BY created_at")
+            .prepare(&format!("SELECT id, name, company, email, status, notes, created_at, is_sample FROM clients {flt}ORDER BY created_at"))
             .map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map([], |r| {
@@ -99,7 +101,7 @@ pub fn bootstrap(db: State<Db>) -> Result<Bootstrap, String> {
     let mut ideas = vec![];
     {
         let mut stmt = conn
-            .prepare("SELECT id, title, body, tags, status, created_at, is_sample FROM ideas ORDER BY created_at")
+            .prepare(&format!("SELECT id, title, body, tags, status, created_at, is_sample FROM ideas {flt}ORDER BY created_at"))
             .map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map([], |r| {
@@ -148,7 +150,7 @@ pub fn bootstrap(db: State<Db>) -> Result<Bootstrap, String> {
     let mut runs = vec![];
     {
         let mut stmt = conn
-            .prepare("SELECT id, agent_id, task_id, project_id, status, mode, started_at, finished_at, tokens_in, tokens_out, cost_estimate, cost_measured, output, progress FROM agent_runs ORDER BY started_at DESC LIMIT 200")
+            .prepare(&format!("SELECT id, agent_id, task_id, project_id, status, mode, started_at, finished_at, tokens_in, tokens_out, cost_estimate, cost_measured, output, progress FROM agent_runs {flt}ORDER BY started_at DESC LIMIT 200"))
             .map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map([], |r| {
@@ -178,7 +180,7 @@ pub fn bootstrap(db: State<Db>) -> Result<Bootstrap, String> {
     let mut calendar = vec![];
     {
         let mut stmt = conn
-            .prepare("SELECT id, title, date, kind, notes, is_sample FROM calendar_events ORDER BY date")
+            .prepare(&format!("SELECT id, title, date, kind, notes, is_sample FROM calendar_events {flt}ORDER BY date"))
             .map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map([], |r| {
@@ -696,6 +698,17 @@ pub fn approve_run(db: State<Db>, run_id: String, approve: bool) -> Result<(), S
 }
 
 #[tauri::command]
+pub fn set_agent_autonomy(db: State<Db>, agent_id: String, level: i64) -> Result<(), String> {
+    if !(0..=3).contains(&level) {
+        return Err("autonomy level must be 0 to 3".into());
+    }
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    conn.execute("UPDATE agents SET autonomy_level = ?1 WHERE id = ?2", params![level, agent_id])
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
 pub fn set_agent_status(db: State<Db>, agent_id: String, status: String) -> Result<(), String> {
     let conn = db.0.lock().map_err(|e| e.to_string())?;
     conn.execute("UPDATE agents SET status = ?1 WHERE id = ?2", params![status, agent_id])
@@ -708,38 +721,5 @@ pub fn set_agent_status(db: State<Db>, agent_id: String, status: String) -> Resu
 #[tauri::command]
 pub fn clear_sample_data(db: State<Db>) -> Result<(), String> {
     let conn = db.0.lock().map_err(|e| e.to_string())?;
-    conn.execute_batch(
-        "DELETE FROM tasks WHERE is_sample = 1;
-         DELETE FROM projects WHERE is_sample = 1;
-         DELETE FROM clients WHERE is_sample = 1;
-         DELETE FROM ideas WHERE is_sample = 1;
-         DELETE FROM calendar_events WHERE is_sample = 1;
-         DELETE FROM agent_runs WHERE id IN (SELECT id FROM agent_runs);",
-    )
-    .map_err(|e| e.to_string())?;
-    Ok(())
-}
-
-#[tauri::command]
-pub fn reset_sample_data(db: State<Db>) -> Result<(), String> {
-    let app_dir = {
-        let conn = db.0.lock().map_err(|e| e.to_string())?;
-        conn.execute_batch(
-            "DELETE FROM tasks;
-             DELETE FROM projects;
-             DELETE FROM clients;
-             DELETE FROM ideas;
-             DELETE FROM calendar_events;
-             DELETE FROM agent_runs;
-             DELETE FROM agents;",
-        )
-        .map_err(|e| e.to_string())?;
-        std::path::PathBuf::from(conn.path().ok_or("no db path")?)
-            .parent()
-            .unwrap()
-            .to_path_buf()
-    };
-    let conn = crate::db::init(&app_dir);
-    crate::db::seed_data(&conn);
-    Ok(())
+    crate::db::clear_sample_rows(&conn).map_err(|e| e.to_string())
 }

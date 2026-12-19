@@ -83,7 +83,12 @@ export const api = {
 
   clearSampleData: () => invoke("clear_sample_data"),
 
-  resetSampleData: () => invoke("reset_sample_data"),
+  setAgentAutonomy: (agent_id: string, level: number) => invoke("set_agent_autonomy", { agent_id, level }),
+
+  // Settings
+  appInfo: () => invoke<any>("app_info"),
+  usageSummary: () => invoke<any>("usage_summary"),
+  workspaceInfo: () => invoke<any>("workspace_info"),
 
   // AI Model TestSuite
   labOverview: (runId?: string) => invoke<any>("lab_overview", { runId: runId ?? null }),

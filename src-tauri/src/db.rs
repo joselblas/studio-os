@@ -116,6 +116,9 @@ fn migrate(conn: &Connection) {
         );",
     )
     .expect("failed to run migrations");
+    // Runs of sample projects are flagged so they can be hidden/cleared without touching real runs.
+    let _ = conn.execute("ALTER TABLE agent_runs ADD COLUMN is_sample INTEGER NOT NULL DEFAULT 0", []);
+    let _ = conn.execute("UPDATE agent_runs SET is_sample = 1 WHERE is_sample = 0 AND project_id IN (SELECT id FROM projects WHERE is_sample = 1)", []);
 }
 
 pub fn seed(conn: &Connection) {
@@ -125,10 +128,11 @@ pub fn seed(conn: &Connection) {
     if count > 0 {
         return;
     }
-    seed_data(conn);
+    seed_core(conn);
 }
 
-pub fn seed_data(conn: &Connection) {
+/// First run: the studio team and default settings only. No demo projects, clients or runs.
+pub fn seed_core(conn: &Connection) {
     let t = now();
 
     // ---- Agents (the production team) ----
@@ -151,6 +155,35 @@ pub fn seed_data(conn: &Connection) {
         )
         .unwrap();
     }
+
+    // ---- Settings ----
+    let settings = vec![
+        ("autonomy_level", "1"),
+        ("provider_mode", "simulation"),
+        ("openai_base_url", "https://api.openai.com/v1"),
+        ("openai_model", "gpt-4o-mini"),
+        ("openai_api_key", ""),
+        ("studio_name", "My Studio"),
+    ];
+    for (k, v) in settings {
+        conn.execute(
+            "INSERT OR IGNORE INTO settings (key, value) VALUES (?1, ?2)",
+            params![k, v],
+        )
+        .unwrap();
+    }
+}
+
+/// Demo content, available to tests only. Never seeded into a real database.
+#[cfg(test)]
+pub fn seed_data(conn: &Connection) {
+    seed_core(conn);
+    seed_samples(conn);
+}
+
+#[cfg(test)]
+fn seed_samples(conn: &Connection) {
+    let t = now();
 
     // ---- Clients ----
     let clients = vec![
@@ -270,29 +303,24 @@ pub fn seed_data(conn: &Connection) {
         let finished = (chrono::Local::now() - chrono::Duration::hours(5)).format("%Y-%m-%d %H:%M:%S").to_string();
         let cost = (tin + tout) as f64 * 0.00001;
         conn.execute(
-            "INSERT INTO agent_runs (id, agent_id, task_id, project_id, status, mode, started_at, finished_at, tokens_in, tokens_out, cost_estimate, cost_measured, output, progress)
-             VALUES (?1, ?2, NULL, ?3, ?4, 'simulated', ?5, ?6, ?7, ?8, ?9, 0, ?10, 'completed')",
+            "INSERT INTO agent_runs (id, agent_id, task_id, project_id, status, mode, started_at, finished_at, tokens_in, tokens_out, cost_estimate, cost_measured, output, progress, is_sample)
+             VALUES (?1, ?2, NULL, ?3, ?4, 'simulated', ?5, ?6, ?7, ?8, ?9, 0, ?10, 'completed', 1)",
             params![uid(), agent_id, project_id, status, started, finished, tin, tout, cost, output],
         )
         .unwrap();
     }
+}
 
-    // ---- Settings ----
-    let settings = vec![
-        ("autonomy_level", "1"),
-        ("provider_mode", "simulation"),
-        ("openai_base_url", "https://api.openai.com/v1"),
-        ("openai_model", "gpt-4o-mini"),
-        ("openai_api_key", ""),
-        ("studio_name", "My Studio"),
-    ];
-    for (k, v) in settings {
-        conn.execute(
-            "INSERT OR IGNORE INTO settings (key, value) VALUES (?1, ?2)",
-            params![k, v],
-        )
-        .unwrap();
-    }
+/// Removes only rows flagged as demo content. Real projects, runs and benchmark history are untouched.
+pub fn clear_sample_rows(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "DELETE FROM agent_runs WHERE is_sample = 1;
+         DELETE FROM tasks WHERE is_sample = 1 OR project_id IN (SELECT id FROM projects WHERE is_sample = 1);
+         DELETE FROM projects WHERE is_sample = 1;
+         DELETE FROM clients WHERE is_sample = 1;
+         DELETE FROM ideas WHERE is_sample = 1;
+         DELETE FROM calendar_events WHERE is_sample = 1;",
+    )
 }
 
 pub fn get_setting(conn: &Connection, key: &str) -> Option<String> {
@@ -366,5 +394,60 @@ mod tests {
         seed(&conn);
         let n: i64 = conn.query_row("SELECT COUNT(*) FROM agents", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 9);
+    }
+
+    #[test]
+    fn first_run_has_no_demo_content() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn);
+        seed(&conn);
+        let count = |t: &str| -> i64 { conn.query_row(&format!("SELECT COUNT(*) FROM {t}"), [], |r| r.get(0)).unwrap() };
+        assert_eq!(count("agents"), 9, "the studio team is still seeded");
+        for t in ["projects", "tasks", "clients", "ideas", "calendar_events", "agent_runs"] {
+            assert_eq!(count(t), 0, "{t} must be empty on first run");
+        }
+        assert_eq!(get_setting(&conn, "studio_name").as_deref(), Some("My Studio"));
+    }
+
+    #[test]
+    fn clearing_demo_rows_keeps_real_data_and_real_runs() {
+        let conn = mem_db();
+        conn.execute("INSERT INTO projects (id, name, department, status, description, priority, created_at, updated_at, is_sample) VALUES ('real','Mine','app','active','','high','t','t',0)", []).unwrap();
+        let agent: String = conn.query_row("SELECT id FROM agents LIMIT 1", [], |r| r.get(0)).unwrap();
+        conn.execute("INSERT INTO agent_runs (id, agent_id, project_id, status, mode, started_at, output, progress, is_sample) VALUES ('r-real', ?1, 'real', 'done', 'live', 't', '', '', 0)", params![agent]).unwrap();
+        clear_sample_rows(&conn).unwrap();
+        let count = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
+        assert_eq!(count("SELECT COUNT(*) FROM projects"), 1);
+        assert_eq!(count("SELECT COUNT(*) FROM agent_runs"), 1, "the real run must survive");
+        assert_eq!(count("SELECT COUNT(*) FROM clients"), 0);
+        assert_eq!(count("SELECT COUNT(*) FROM agents"), 9, "agents are never cleared");
+    }
+
+    #[test]
+    fn migration_upgrades_a_v1_database_and_flags_sample_runs() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn);
+        seed_data(&conn);
+        // Simulate a 0.1.0 database: runs have no sample flag yet.
+        conn.execute("UPDATE agent_runs SET is_sample = 0", []).unwrap();
+        migrate(&conn); // idempotent, backfills
+        let flagged: i64 = conn.query_row("SELECT COUNT(*) FROM agent_runs WHERE is_sample = 1", [], |r| r.get(0)).unwrap();
+        assert_eq!(flagged, 4);
+    }
+
+    #[test]
+    fn settings_persist_across_reopen() {
+        let dir = std::env::temp_dir().join(format!("studio_os_settings_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        {
+            let conn = init(&dir);
+            set_setting(&conn, "auto_update_check", "0");
+            set_setting(&conn, "lab_rayito_url", "http://example.invalid:11434");
+        }
+        let conn = init(&dir);
+        assert_eq!(get_setting(&conn, "auto_update_check").as_deref(), Some("0"));
+        assert_eq!(get_setting(&conn, "lab_rayito_url").as_deref(), Some("http://example.invalid:11434"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

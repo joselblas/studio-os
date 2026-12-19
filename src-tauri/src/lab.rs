@@ -119,6 +119,12 @@ pub fn migrate(conn: &Connection) {
         );",
     )
     .expect("lab migration failed");
+    // Benchmark rounds: existing rows are Round 1 (historical baseline). Error ignored when the column exists.
+    let _ = conn.execute("ALTER TABLE lab_runs ADD COLUMN round INTEGER NOT NULL DEFAULT 1", []);
+}
+
+pub fn current_round(conn: &Connection) -> i64 {
+    setting(conn, "lab_round").and_then(|v| v.parse().ok()).filter(|r| *r >= 1).unwrap_or(1)
 }
 
 /// Creates the persistent Studio OS project record (idempotent).
@@ -713,6 +719,7 @@ pub fn score(requires_tools: bool, timeout_s: u64, checks: &[Check], t: &Trace, 
 pub fn enqueue(conn: &Db, state: &LabState, models: &[String], scenarios: &[String], reps: i64) -> Result<Vec<String>, String> {
     let c = conn.lock().unwrap();
     let batch = uid();
+    let round = current_round(&c);
     let mut ids = vec![];
     let remote_new = models.iter().filter(|m| !m.starts_with("rayito/")).count() * scenarios.len() * reps as usize;
     if state.remote_runs_this_session.load(Ordering::SeqCst) + remote_new > SESSION_REMOTE_CAP {
@@ -734,7 +741,7 @@ pub fn enqueue(conn: &Db, state: &LabState, models: &[String], scenarios: &[Stri
             }
             for rep in 1..=reps {
                 let id = uid();
-                c.execute("INSERT INTO lab_runs (id, batch_id, model_ref, scenario, rep, status, queued_at) VALUES (?1,?2,?3,?4,?5,'queued',?6)", params![id, batch, m, s, rep, now()]).map_err(|e| e.to_string())?;
+                c.execute("INSERT INTO lab_runs (id, batch_id, model_ref, scenario, rep, status, queued_at, round) VALUES (?1,?2,?3,?4,?5,'queued',?6,?7)", params![id, batch, m, s, rep, now(), round]).map_err(|e| e.to_string())?;
                 ids.push(id);
             }
         }
@@ -948,7 +955,7 @@ fn review_for(c: &Connection, run_id: &str) -> Value {
 }
 
 pub fn list_runs(c: &Connection, full: Option<&str>) -> Vec<Value> {
-    let mut st = c.prepare("SELECT id, batch_id, model_ref, scenario, rep, status, queued_at, started_at, finished_at, wall_ms, retries, score, score_detail, checks, metrics, trace, final_text, artifacts, config, error FROM lab_runs ORDER BY queued_at DESC, rowid DESC LIMIT 400").unwrap();
+    let mut st = c.prepare("SELECT id, batch_id, model_ref, scenario, rep, status, queued_at, started_at, finished_at, wall_ms, retries, score, score_detail, checks, metrics, trace, final_text, artifacts, config, error, round FROM lab_runs ORDER BY queued_at DESC, rowid DESC LIMIT 400").unwrap();
     let rows: Vec<Value> = st.query_map([], |r| {
         let id: String = r.get(0)?;
         let is_full = full == Some(id.as_str());
@@ -956,7 +963,7 @@ pub fn list_runs(c: &Connection, full: Option<&str>) -> Vec<Value> {
             "started_at": r.get::<_, Option<String>>(7)?, "finished_at": r.get::<_, Option<String>>(8)?, "wall_ms": r.get::<_, Option<i64>>(9)?, "retries": r.get::<_, i64>(10)?, "score": r.get::<_, Option<f64>>(11)?,
             "score_detail": j(r.get(12)?), "checks": j(r.get(13)?), "metrics": j(r.get(14)?),
             "trace": if is_full { j(r.get(15)?) } else { Value::Null }, "final_text": if is_full { Value::String(r.get(16)?) } else { Value::Null },
-            "artifacts": if is_full { j(r.get(17)?) } else { Value::Null }, "config": j(r.get(18)?), "error": r.get::<_, Option<String>>(19)?}))
+            "artifacts": if is_full { j(r.get(17)?) } else { Value::Null }, "config": j(r.get(18)?), "error": r.get::<_, Option<String>>(19)?, "round": r.get::<_, i64>(20)?}))
     }).unwrap().flatten().collect();
     rows.into_iter().map(|mut v| { v["review"] = review_for(c, v["id"].as_str().unwrap()); v }).collect()
 }
@@ -972,7 +979,7 @@ pub fn review(c: &Connection, run_id: &str, verdict: &str, comment: &str, overri
 /// Per model x scenario aggregation plus category winners, with honest evidence labels.
 pub fn leaderboard(c: &Connection) -> Value {
     let runs = list_runs(c, None);
-    let counted = |r: &&Value| matches!(r["status"].as_str(), Some("completed") | Some("failed") | Some("timeout"));
+    let counted = |r: &&Value| matches!(r["status"].as_str(), Some("completed") | Some("failed") | Some("timeout")) && provider_blocked(r).is_none();
     let mut agg: HashMap<(String, String), Vec<&Value>> = HashMap::new();
     for r in runs.iter().filter(counted) {
         agg.entry((r["model_ref"].as_str().unwrap().into(), r["scenario"].as_str().unwrap().into())).or_default().push(r);
@@ -1023,6 +1030,107 @@ pub fn leaderboard(c: &Connection) -> Value {
     json!({"cells": cells, "categories": categories, "highlights": highlights, "note": "No overall winner is declared: rankings are per scenario and flagged by how many repeated runs back them."})
 }
 
+/// A run that never reached the model because the provider refused it (quota, rate limit, outage)
+/// says nothing about the model, so it is reported as blocked and kept out of every ranking.
+pub fn provider_blocked(r: &Value) -> Option<String> {
+    let e = r["error"].as_str()?;
+    let l = e.to_lowercase();
+    if l.contains("free-limit") || l.contains("free usage limit") || l.contains("rate limit") || l.contains("quota") || l.contains("provider_unreachable") || l.contains("connection refused") {
+        Some(e.chars().take(160).collect())
+    } else {
+        None
+    }
+}
+
+/// Model Intelligence: everything below is computed from persisted lab_runs, nothing is hardcoded.
+pub fn intelligence(c: &Connection) -> Value {
+    let runs = list_runs(c, None);
+    let counted: Vec<&Value> = runs.iter().filter(|r| matches!(r["status"].as_str(), Some("completed") | Some("failed") | Some("timeout")) && provider_blocked(r).is_none()).collect();
+    let blocked: Vec<Value> = runs.iter().filter(|r| matches!(r["status"].as_str(), Some("failed") | Some("timeout"))).filter_map(|r| provider_blocked(r).map(|why| json!({"model": r["model_ref"], "scenario": r["scenario"], "round": r["round"], "at": r["queued_at"], "reason": why}))).collect();
+    let score_of = |r: &Value| r["review"]["override_score"].as_f64().or(r["score"].as_f64()).unwrap_or(0.0);
+    let mval = |r: &Value, k: &str| r["metrics"][k]["value"].as_f64();
+    let src = |rs: &[&Value], k: &str| -> String {
+        let mut set: Vec<String> = rs.iter().filter_map(|r| r["metrics"][k]["source"].as_str().map(|s| s.split(' ').next().unwrap_or("").trim_end_matches(',').to_string())).collect();
+        set.sort(); set.dedup();
+        if set.is_empty() { "unavailable".into() } else { set.join("+") }
+    };
+    let evidence = |n: usize| if n >= 5 { "fair" } else if n >= 3 { "indicative" } else { "insufficient" };
+    let mean = |v: &[f64]| if v.is_empty() { None } else { Some(v.iter().sum::<f64>() / v.len() as f64) };
+    // stats for a set of runs
+    let stats = |rs: &[&Value]| -> Value {
+        let n = rs.len();
+        let scores: Vec<f64> = rs.iter().map(|r| score_of(r)).collect();
+        let walls: Vec<f64> = rs.iter().filter_map(|r| r["wall_ms"].as_f64()).collect();
+        let completed = rs.iter().filter(|r| r["status"] == "completed").count();
+        let (mut ok, mut bad) = (0.0, 0.0);
+        for r in rs {
+            let calls = mval(r, "tool_calls").unwrap_or(0.0);
+            let failed = mval(r, "failed_tool_executions").unwrap_or(0.0) + mval(r, "invalid_tool_calls").unwrap_or(0.0);
+            ok += (calls - failed).max(0.0);
+            bad += failed.min(calls.max(failed));
+        }
+        let cost: Vec<f64> = rs.iter().filter_map(|r| mval(r, "cost")).collect();
+        json!({"runs": n, "evidence": evidence(n), "mean_score": mean(&scores), "mean_wall_ms": mean(&walls),
+            "completion_rate": if n > 0 { Some(completed as f64 / n as f64) } else { None },
+            "tool_reliability": if ok + bad > 0.0 { json!(ok / (ok + bad)) } else { Value::Null },
+            "tool_calls": ok + bad, "cost_total": if cost.is_empty() { Value::Null } else { json!(cost.iter().sum::<f64>()) },
+            "cost_source": src(rs, "cost"), "wall_source": "measured"})
+    };
+    let mut models: Vec<String> = counted.iter().map(|r| r["model_ref"].as_str().unwrap().to_string()).collect();
+    models.sort(); models.dedup();
+    let scenario_ids: Vec<String> = scn::all().iter().map(|s| s.id.to_string()).collect();
+    let mut per_model = vec![];
+    for m in &models {
+        let rs: Vec<&Value> = counted.iter().copied().filter(|r| r["model_ref"] == m.as_str()).collect();
+        let mut st = stats(&rs);
+        st["model"] = json!(m);
+        st["locality"] = json!(if m.starts_with("rayito/") { "local" } else { "remote" });
+        st["scenarios"] = json!(scenario_ids.iter().filter(|s| rs.iter().any(|r| r["scenario"] == s.as_str())).collect::<Vec<_>>());
+        per_model.push(st);
+    }
+    // per task recommendation, from all persisted runs of the task
+    let mut tasks = vec![];
+    for s in scn::all() {
+        let mut ranked: Vec<Value> = vec![];
+        for m in &models {
+            let rs: Vec<&Value> = counted.iter().copied().filter(|r| r["model_ref"] == m.as_str() && r["scenario"] == s.id).collect();
+            if rs.is_empty() { continue; }
+            let mut st = stats(&rs);
+            st["model"] = json!(m);
+            st["locality"] = json!(if m.starts_with("rayito/") { "local" } else { "remote" });
+            ranked.push(st);
+        }
+        ranked.sort_by(|a, b| {
+            let (sa, sb) = (a["mean_score"].as_f64().unwrap_or(0.0), b["mean_score"].as_f64().unwrap_or(0.0));
+            sb.partial_cmp(&sa).unwrap().then(a["mean_wall_ms"].as_f64().unwrap_or(f64::MAX).partial_cmp(&b["mean_wall_ms"].as_f64().unwrap_or(f64::MAX)).unwrap())
+        });
+        let min_runs = ranked.iter().map(|x| x["runs"].as_u64().unwrap_or(0)).min().unwrap_or(0) as usize;
+        let (status, note) = if ranked.is_empty() { ("no_data", "No completed runs for this task yet.".to_string()) }
+            else if ranked.len() < 2 { ("insufficient", "Only one model measured; nothing to compare.".to_string()) }
+            else if min_runs < 3 { ("provisional", format!("Fewer than 3 runs for at least one model (min {min_runs}); treat as a lead, not a verdict.")) }
+            else { ("supported", format!("Every ranked model has at least 3 runs (min {min_runs}).")) };
+        let top = ranked.first().cloned();
+        let gap = if ranked.len() >= 2 { Some(ranked[0]["mean_score"].as_f64().unwrap_or(0.0) - ranked[1]["mean_score"].as_f64().unwrap_or(0.0)) } else { None };
+        let recommended = match (&top, status) { (Some(t), "provisional") | (Some(t), "supported") if t["mean_score"].as_f64().unwrap_or(0.0) >= 50.0 => t["model"].clone(), _ => Value::Null };
+        tasks.push(json!({"scenario": s.id, "name": s.name, "category": s.category, "status": status, "note": note, "recommended": recommended, "lead_gap": gap, "ranking": ranked}));
+    }
+    // Round comparison per model x scenario
+    let mut rounds: Vec<i64> = counted.iter().filter_map(|r| r["round"].as_i64()).collect();
+    rounds.sort(); rounds.dedup();
+    let mut compare = vec![];
+    for m in &models {
+        for s in &scenario_ids {
+            let by_round: Vec<Value> = rounds.iter().filter_map(|rd| {
+                let rs: Vec<&Value> = counted.iter().copied().filter(|r| r["model_ref"] == m.as_str() && r["scenario"] == s.as_str() && r["round"].as_i64() == Some(*rd)).collect();
+                if rs.is_empty() { None } else { let mut st = stats(&rs); st["round"] = json!(rd); Some(st) }
+            }).collect();
+            if !by_round.is_empty() { compare.push(json!({"model": m, "scenario": s, "rounds": by_round})); }
+        }
+    }
+    json!({"current_round": current_round(c), "rounds": rounds, "blocked": blocked, "models": per_model, "tasks": tasks, "round_comparison": compare,
+        "method": "Computed from persisted runs. Mean of final scores (human override wins). Tool reliability = executed tool calls without failure or placeholder arguments. Evidence: <3 runs insufficient, 3-4 indicative, 5+ fair. No universal winner is declared."})
+}
+
 pub fn usage(c: &Connection) -> Value {
     let rows: Vec<Value> = c.prepare("SELECT substr(m.id,1,instr(m.id,'/')-1) AS provider, m.id, substr(r.queued_at,1,10) AS day, COUNT(*), SUM(json_extract(r.metrics,'$.tokens_in.value')), SUM(json_extract(r.metrics,'$.tokens_out.value')), SUM(json_extract(r.metrics,'$.cost.value')) FROM lab_runs r JOIN lab_models m ON m.id=r.model_ref WHERE r.status IN ('completed','failed','timeout') GROUP BY m.id, day ORDER BY day DESC")
         .unwrap().query_map([], |r| Ok(json!({"provider": r.get::<_, String>(0)?, "model": r.get::<_, String>(1)?, "day": r.get::<_, String>(2)?, "runs": r.get::<_, i64>(3)?, "tokens_in": r.get::<_, Option<i64>>(4)?, "tokens_out": r.get::<_, Option<i64>>(5)?, "cost": r.get::<_, Option<f64>>(6)?}))).unwrap().flatten().collect();
@@ -1039,6 +1147,7 @@ pub fn overview(c: &Connection, state: &LabState, detail: Option<&str>) -> Value
         "models": models,
         "runs": runs,
         "leaderboard": leaderboard(c),
+        "intelligence": intelligence(c),
         "usage": usage(c),
         "counts": {"models": models.len(), "available": models.iter().filter(|m| m["availability"] == "available").count(), "listed": models.iter().filter(|m| m["availability"] == "listed").count(),
             "running": count("running"), "queued": count("queued"), "completed": count("completed"), "failed": count("failed") + count("timeout"), "session_remote_runs": state.remote_runs_this_session.load(Ordering::SeqCst)},
@@ -1295,6 +1404,9 @@ mod tests {
         let conn = Connection::open(dir.join("studio-os.db")).unwrap();
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;").unwrap();
         migrate(&conn);
+        if let Ok(r) = std::env::var("LAB_ROUND") {
+            crate::db::set_setting(&conn, "lab_round", &r);
+        }
         let db: Db = Mutex::new(conn);
         let rep = discover(&db);
         println!("discovery: {rep}");
@@ -1307,5 +1419,70 @@ mod tests {
         for r in list_runs(&db.lock().unwrap(), None).iter().take(models.len() * scenarios.len() * reps as usize) {
             println!("RESULT {} {} status={} score={}", r["model_ref"], r["scenario"], r["status"], r["score"]);
         }
+    }
+
+    fn put_run(c: &Connection, model: &str, scen: &str, round: i64, score: f64, wall: i64, status: &str, calls: f64, failed: f64) {
+        c.execute("INSERT INTO lab_runs (id, model_ref, scenario, status, queued_at, wall_ms, score, round, metrics) VALUES (?1,?2,?3,?4,'2026-12-18 10:00:00',?5,?6,?7,?8)",
+            params![uid(), model, scen, status, wall, score, round,
+                json!({"tool_calls": {"value": calls, "source": "measured"}, "failed_tool_executions": {"value": failed, "source": "measured"}, "invalid_tool_calls": {"value": 0.0, "source": "measured"}}).to_string()]).unwrap();
+    }
+
+    #[test]
+    fn intelligence_is_computed_from_records_and_declares_no_premature_winner() {
+        let c = Connection::open_in_memory().unwrap();
+        migrate(&c);
+        // nothing persisted: no data, no recommendation
+        let empty = intelligence(&c);
+        assert!(empty["tasks"].as_array().unwrap().iter().all(|t| t["status"] == "no_data" && t["recommended"].is_null()));
+        // one run each: provisional only, tool reliability and rounds come from the rows
+        put_run(&c, "rayito/a", "D", 1, 20.0, 2000, "completed", 0.0, 0.0);
+        put_run(&c, "opencode/b", "D", 1, 99.0, 20000, "completed", 6.0, 0.0);
+        put_run(&c, "opencode/b", "D", 2, 90.0, 30000, "completed", 10.0, 2.0);
+        put_run(&c, "opencode/b", "A", 2, 80.0, 10000, "failed", 4.0, 0.0);
+        let i = intelligence(&c);
+        let d = i["tasks"].as_array().unwrap().iter().find(|t| t["scenario"] == "D").unwrap();
+        assert_eq!(d["status"], "provisional", "fewer than 3 runs per model must not be 'supported'");
+        assert_eq!(d["recommended"], "opencode/b");
+        let a = i["tasks"].as_array().unwrap().iter().find(|t| t["scenario"] == "A").unwrap();
+        assert_eq!(a["status"], "insufficient", "a single model has nothing to be compared with");
+        assert!(a["recommended"].is_null());
+        let b = i["models"].as_array().unwrap().iter().find(|m| m["model"] == "opencode/b").unwrap();
+        assert_eq!(b["runs"], 3);
+        assert_eq!(b["locality"], "remote");
+        // tool reliability: 6 ok + (10-2) ok + 4 ok = 18 executed fine, 2 failed => 0.9
+        assert!((b["tool_reliability"].as_f64().unwrap() - 0.9).abs() < 1e-9);
+        assert_eq!(i["rounds"], json!([1, 2]));
+        let cmp = i["round_comparison"].as_array().unwrap().iter().find(|x| x["model"] == "opencode/b" && x["scenario"] == "D").unwrap();
+        assert_eq!(cmp["rounds"].as_array().unwrap().len(), 2);
+        // no cost metric was recorded: reported as unavailable, not zero
+        assert!(b["cost_total"].is_null());
+    }
+
+    #[test]
+    fn rounds_are_stamped_on_new_runs_and_old_rows_default_to_round_one() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);").unwrap();
+        migrate(&c);
+        assert_eq!(current_round(&c), 1);
+        crate::db::set_setting(&c, "lab_round", "2");
+        assert_eq!(current_round(&c), 2);
+        c.execute("INSERT INTO lab_runs (id, model_ref, scenario, queued_at) VALUES ('old','m','A','t')", []).unwrap();
+        let r: i64 = c.query_row("SELECT round FROM lab_runs WHERE id='old'", [], |r| r.get(0)).unwrap();
+        assert_eq!(r, 1);
+    }
+
+    #[test]
+    fn provider_quota_blocks_are_not_counted_against_the_model() {
+        let c = Connection::open_in_memory().unwrap();
+        migrate(&c);
+        put_run(&c, "opencode/b", "A", 1, 99.0, 20000, "completed", 6.0, 0.0);
+        put_run(&c, "opencode/b", "A", 2, 5.0, 1000, "failed", 0.0, 0.0);
+        c.execute("UPDATE lab_runs SET error='provider.free-limit: Free usage limit reached' WHERE round=2", []).unwrap();
+        let i = intelligence(&c);
+        let b = i["models"].as_array().unwrap().iter().find(|m| m["model"] == "opencode/b").unwrap();
+        assert_eq!(b["runs"], 1, "the quota-blocked run must not count");
+        assert_eq!(b["mean_score"].as_f64().unwrap(), 99.0);
+        assert_eq!(i["blocked"].as_array().unwrap().len(), 1);
+        assert!(i["blocked"][0]["reason"].as_str().unwrap().contains("free-limit"));
     }
 }
