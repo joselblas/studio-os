@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Fixed: the sidebar footer showed a hardcoded v0.1.0. It now shows the real app version, the same one as Settings > About.
+
 ## 0.2.0
 
 - Settings rebuilt as six tabs: General, AI Providers & Models, Agents & Automation, Usage & Consumption, Workspace & Data, About. Every control is wired to the backend and persisted.
