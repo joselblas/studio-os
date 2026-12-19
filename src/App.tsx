@@ -43,6 +43,10 @@ const NAV: { id: ViewId; label: string; icon: string }[] = [
 export default function App() {
   const [view, setView] = useState<ViewId>("studio");
   const [data, setData] = useState<Bootstrap | null>(null);
+  const [appVersion, setAppVersion] = useState("");
+  useEffect(() => {
+    api.appInfo().then((i) => setAppVersion(i.version)).catch(() => {});
+  }, []);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [toast, setToast] = useState<{ msg: string; error?: boolean } | null>(null);
   const [selectedDept, setSelectedDept] = useState<string | null>(null);
@@ -182,7 +186,7 @@ export default function App() {
         ))}
         <div className="sidebar-footer">
           Local-first · data lives on this machine
-          <br />v0.1.0 · overnight build
+          <br />{appVersion ? `v${appVersion}` : ""}
         </div>
       </aside>
 
