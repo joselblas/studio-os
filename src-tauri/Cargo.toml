@@ -24,6 +24,13 @@ uuid = { version = "1", features = ["v4"] }
 chrono = { version = "0.4", features = ["serde"] }
 ureq = { version = "2", features = ["json"] }
 
+# AI Core OS — shared infrastructure (Rust core)
+ai-core-contracts = { path = "../../ai-core-os/rust/contracts" }
+ai-core-settings = { path = "../../ai-core-os/rust/settings" }
+ai-core-execution = { path = "../../ai-core-os/rust/execution" }
+ai-core-workspace = { path = "../../ai-core-os/rust/workspace" }
+ai-core-approvals = { path = "../../ai-core-os/rust/approvals" }
+
 [profile.release]
 codegen-units = 1
 lto = true
