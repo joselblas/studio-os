@@ -2,23 +2,11 @@
   "source": "ai-core-os",
   "commit": "8da1633dd7e3af573041cfa9cb9c3b3e198f74f0",
   "crates": [
-    "contracts",
-    "settings",
-    "execution",
-    "workspace",
-    "approvals"
+    "contracts"
   ],
   "files": {
-    "rust/Cargo.toml": "b1f4f504214ede58d0a9c5dd67e866751d7377f752148db6d2087f99c98142a4",
-    "rust/approvals/Cargo.toml": "29d7c33ff590a5b88ec668d7194e363bb4245ee911d99a243d1ce32febe86852",
-    "rust/approvals/src/lib.rs": "183535ea328d7292086bb53171f9529dc9ef9222994f42d4669ac60a56280722",
+    "rust/Cargo.toml": "c6e69f8323c03d1e1133295ac3cd0b0205da9aa003d01db7fb6b7835716f2177",
     "rust/contracts/Cargo.toml": "979c77eff3ccdb4f257abe691ddab28719fccfee886608c6b83ced3d24ee5cc5",
-    "rust/contracts/src/lib.rs": "42d22bb5adb696c646716c86fee2efbd74e3ec54061c64c0d910b22a87b8a2fd",
-    "rust/execution/Cargo.toml": "e134ac50cf9b6c526beff736c80736263b8677c5fab0ba3bad739042c37f01da",
-    "rust/execution/src/lib.rs": "35079235abd9c5d729fabe63752b90ef0505c3bd4cc5637bb6c9c37cdf3c2593",
-    "rust/settings/Cargo.toml": "ef65f53d8e68200d00c3b66514c18ae20255541e176ed618e463f0ffc06b92fe",
-    "rust/settings/src/lib.rs": "a24402fa5951c904ade1784aa740d0b6ce207b92f8c776f7b4d6c0a7a647fc59",
-    "rust/workspace/Cargo.toml": "86fbd8c2bd9731789b9b1b38da2fd6dee60c7b6af88ca1df817a32689dcb8b2b",
-    "rust/workspace/src/lib.rs": "e0a870603f63339964fafc9d3674b4a563301c048199437bcce1e83322e7d0b4"
+    "rust/contracts/src/lib.rs": "42d22bb5adb696c646716c86fee2efbd74e3ec54061c64c0d910b22a87b8a2fd"
   }
 }

@@ -23,8 +23,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const vendorDir = join(root, 'src-tauri', 'vendor', 'ai-core')
 const manifestPath = join(vendorDir, 'VENDOR.json')
 
-// Crates this repo declares. napi and pyo3 are bindings for other hosts.
-const CRATES = ['contracts', 'settings', 'execution', 'workspace', 'approvals']
+// Crates this repo uses. Add one here (and to Cargo.toml) when it starts using it.
+const CRATES = ['contracts']
 
 function sha256(path) {
   return createHash('sha256').update(readFileSync(path)).digest('hex')

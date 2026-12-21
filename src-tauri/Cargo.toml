@@ -28,10 +28,6 @@ ureq = { version = "2", features = ["json"] }
 # Vendored and pinned to one ai-core-os commit; see vendor/ai-core/VENDOR.json.
 # Update with: node scripts/sync-ai-core.mjs <path-to-ai-core-os>
 ai-core-contracts = { path = "vendor/ai-core/rust/contracts" }
-ai-core-settings = { path = "vendor/ai-core/rust/settings" }
-ai-core-execution = { path = "vendor/ai-core/rust/execution" }
-ai-core-workspace = { path = "vendor/ai-core/rust/workspace" }
-ai-core-approvals = { path = "vendor/ai-core/rust/approvals" }
 
 [profile.release]
 codegen-units = 1

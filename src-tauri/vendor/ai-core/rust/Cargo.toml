@@ -2,10 +2,6 @@
 resolver = "2"
 members = [
     "contracts",
-    "settings",
-    "execution",
-    "workspace",
-    "approvals",
 ]
 
 [workspace.dependencies]
