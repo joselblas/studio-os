@@ -28,6 +28,9 @@ jobs:
       - name: Check versions are consistent
         run: node scripts/check-version.mjs "${{ github.ref_type == 'tag' && github.ref_name || '' }}"
 
+      - name: Verify vendored ai-core crates match VENDOR.json
+        run: node scripts/sync-ai-core.mjs --check
+
       - name: Extract release notes from CHANGELOG.md
         id: notes
         run: |

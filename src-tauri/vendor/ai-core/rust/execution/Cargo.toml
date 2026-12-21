@@ -1,0 +1,16 @@
+[package]
+name = "ai-core-execution"
+version = "0.1.0"
+edition = "2021"
+description = "AI Core OS — Execution runtime (Rust implementation)"
+license = "MIT"
+
+[dependencies]
+ai-core-contracts = { path = "../contracts" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+uuid = { workspace = true }
+thiserror = { workspace = true }
+async-trait = { workspace = true }
+tokio = { workspace = true }
