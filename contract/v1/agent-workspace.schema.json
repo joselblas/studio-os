@@ -1,0 +1,272 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://agent-workspace.contract/v1/agent-workspace.schema.json",
+  "title": "Agent Workspace Contract",
+  "description": "Framework-independent contract for the Agent Workspace capability. Survives frontend/backend migration (Electron↔Rust, Tauri↔native). Version: 1.0.0",
+  "version": "1.0.0",
+  "definitions": {
+    "AgentIdentity": {
+      "type": "object",
+      "required": ["id", "name", "role"],
+      "properties": {
+        "id": { "type": "string", "description": "Stable agent identifier" },
+        "name": { "type": "string", "description": "Human-readable agent name" },
+        "role": { "type": "string", "description": "Agent role/department" },
+        "color": { "type": "string", "description": "UI accent color (hex)" },
+        "avatar": { "type": "string", "description": "Avatar reference (initials, emoji, or path)" }
+      }
+    },
+    "TaskStatus": {
+      "type": "string",
+      "enum": ["backlog", "assigned", "running", "waiting_input", "awaiting_approval", "review", "done", "failed", "interrupted", "resumable"]
+    },
+    "Task": {
+      "type": "object",
+      "required": ["id", "title", "status", "created_at"],
+      "properties": {
+        "id": { "type": "string", "description": "Stable task identifier" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "status": { "$ref": "#/definitions/TaskStatus" },
+        "summary": { "type": "string", "description": "AI-generated or human-written task summary" },
+        "agent_id": { "type": "string", "description": "Assigned agent ID" },
+        "project_id": { "type": "string" },
+        "priority": { "type": "string", "enum": ["low", "medium", "high"] },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" },
+        "completed_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "TimelineEventType": {
+      "type": "string",
+      "enum": [
+        "task_started",
+        "task_completed",
+        "task_failed",
+        "task_interrupted",
+        "status_changed",
+        "tool_called",
+        "tool_result",
+        "artifact_created",
+        "artifact_updated",
+        "browser_opened",
+        "browser_navigated",
+        "browser_closed",
+        "page_extracted",
+        "document_opened",
+        "document_generated",
+        "approval_requested",
+        "approval_granted",
+        "approval_denied",
+        "user_message",
+        "agent_message",
+        "error",
+        "recovery_attempt",
+        "milestone"
+      ]
+    },
+    "TimelineEvent": {
+      "type": "object",
+      "required": ["id", "type", "timestamp"],
+      "properties": {
+        "id": { "type": "string", "description": "Stable event identifier" },
+        "type": { "$ref": "#/definitions/TimelineEventType" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "summary": { "type": "string", "description": "Human-readable one-line summary" },
+        "details": { "type": "object", "description": "Event-specific payload (tool name, artifact ref, URL, etc.)" },
+        "agent_id": { "type": "string" },
+        "task_id": { "type": "string" },
+        "severity": { "type": "string", "enum": ["info", "warning", "error"], "default": "info" }
+      }
+    },
+    "ArtifactKind": {
+      "type": "string",
+      "enum": ["markdown", "text", "html", "pdf", "image", "code", "diff", "json", "csv", "table", "chart", "binary", "other"]
+    },
+    "Artifact": {
+      "type": "object",
+      "required": ["id", "kind", "title", "created_at"],
+      "properties": {
+        "id": { "type": "string", "description": "Stable artifact identifier (addressable independent of viewer)" },
+        "kind": { "$ref": "#/definitions/ArtifactKind" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "created_by": { "type": "string", "description": "Agent ID or 'user'" },
+        "task_id": { "type": "string" },
+        "source": {
+          "type": "object",
+          "description": "Provenance: where this artifact came from",
+          "properties": {
+            "type": { "type": "string", "enum": ["agent_output", "file", "browser_capture", "user_upload", "generated"] },
+            "path": { "type": "string", "description": "File path if from filesystem" },
+            "url": { "type": "string", "description": "URL if from browser" },
+            "run_id": { "type": "string", "description": "Agent run that produced this" }
+          }
+        },
+        "content_ref": {
+          "type": "object",
+          "description": "How to retrieve content (runtime adapter resolves this)",
+          "properties": {
+            "type": { "type": "string", "enum": ["inline", "file_path", "blob_url", "data_url"] },
+            "value": { "type": "string" }
+          }
+        },
+        "mime_type": { "type": "string" },
+        "size_bytes": { "type": "integer" }
+      }
+    },
+    "BrowserIsolation": {
+      "type": "string",
+      "enum": ["ephemeral", "user-authorized", "none"]
+    },
+    "BrowserState": {
+      "type": "object",
+      "required": ["session_id", "url", "title", "loading"],
+      "properties": {
+        "session_id": { "type": "string" },
+        "url": { "type": "string", "format": "uri" },
+        "title": { "type": "string" },
+        "loading": { "type": "boolean" },
+        "can_go_back": { "type": "boolean" },
+        "can_go_forward": { "type": "boolean" },
+        "error": { "type": "string" },
+        "isolation": { "$ref": "#/definitions/BrowserIsolation" },
+        "agent_id": { "type": "string", "description": "Which agent owns this session" },
+        "task_id": { "type": "string", "description": "Which task this session belongs to" }
+      }
+    },
+    "NavigationEvent": {
+      "type": "object",
+      "required": ["session_id", "url", "timestamp"],
+      "properties": {
+        "session_id": { "type": "string" },
+        "url": { "type": "string", "format": "uri" },
+        "title": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "action": { "type": "string", "enum": ["navigate", "back", "forward", "reload", "open", "close"] }
+      }
+    },
+    "ExtractedPage": {
+      "type": "object",
+      "required": ["url", "title", "text"],
+      "properties": {
+        "url": { "type": "string", "format": "uri" },
+        "title": { "type": "string" },
+        "text": { "type": "string", "description": "Extracted page text (sanitized, no cookies)" },
+        "structured": {
+          "type": "object",
+          "properties": {
+            "headings": { "type": "array", "items": { "type": "string" } },
+            "links": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "text": { "type": "string" },
+                  "href": { "type": "string", "format": "uri" }
+                }
+              }
+            },
+            "metaDescription": { "type": "string" }
+          }
+        },
+        "truncated": { "type": "boolean" },
+        "extracted_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "ApprovalStatus": {
+      "type": "string",
+      "enum": ["pending", "granted", "denied", "expired"]
+    },
+    "ApprovalRequest": {
+      "type": "object",
+      "required": ["id", "action", "status", "requested_at"],
+      "properties": {
+        "id": { "type": "string" },
+        "action": { "type": "string", "description": "What action requires approval (e.g. 'submit_form', 'send_email', 'delete_file')" },
+        "description": { "type": "string" },
+        "status": { "$ref": "#/definitions/ApprovalStatus" },
+        "requested_at": { "type": "string", "format": "date-time" },
+        "responded_at": { "type": "string", "format": "date-time" },
+        "agent_id": { "type": "string" },
+        "task_id": { "type": "string" },
+        "context": { "type": "object", "description": "Additional context for the approval decision" },
+        "risk_level": { "type": "string", "enum": ["low", "medium", "high", "critical"] }
+      }
+    },
+    "AgentSession": {
+      "type": "object",
+      "required": ["id", "agent", "task", "status", "started_at"],
+      "properties": {
+        "id": { "type": "string", "description": "Session identifier" },
+        "agent": { "$ref": "#/definitions/AgentIdentity" },
+        "task": { "$ref": "#/definitions/Task" },
+        "status": { "$ref": "#/definitions/TaskStatus" },
+        "started_at": { "type": "string", "format": "date-time" },
+        "ended_at": { "type": "string", "format": "date-time" },
+        "timeline": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/TimelineEvent" },
+          "description": "Chronological event history"
+        },
+        "artifacts": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/Artifact" },
+          "description": "Artifacts produced during this session"
+        },
+        "browser_sessions": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/BrowserState" },
+          "description": "Browser sessions opened during this session"
+        },
+        "approval_requests": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/ApprovalRequest" },
+          "description": "Pending and historical approval requests"
+        },
+        "summary": {
+          "type": "object",
+          "properties": {
+            "current_status": { "type": "string", "description": "What the agent is doing now" },
+            "what_remains": { "type": "string", "description": "What still needs to be done" },
+            "key_decisions": { "type": "array", "items": { "type": "string" } },
+            "tools_used": { "type": "array", "items": { "type": "string" } },
+            "final_outcome": { "type": "string" }
+          }
+        },
+        "recovery": {
+          "type": "object",
+          "description": "Recovery/resume state for interrupted sessions",
+          "properties": {
+            "can_resume": { "type": "boolean" },
+            "checkpoint": { "type": "string" },
+            "last_safe_state": { "type": "object" }
+          }
+        }
+      }
+    },
+    "WorkspaceLayout": {
+      "type": "object",
+      "description": "Persisted workspace UI state for restoration",
+      "properties": {
+        "sidebar_open": { "type": "boolean" },
+        "sidebar_width": { "type": "integer" },
+        "active_tab": { "type": "string", "enum": ["output", "browser", "timeline", "artifacts"] },
+        "selected_artifact_id": { "type": "string" },
+        "selected_browser_session_id": { "type": "string" },
+        "full_screen": { "type": "boolean" }
+      }
+    },
+    "WorkspaceSnapshot": {
+      "type": "object",
+      "required": ["version", "session"],
+      "properties": {
+        "version": { "type": "string", "description": "Contract version (e.g. '1.0.0')" },
+        "session": { "$ref": "#/definitions/AgentSession" },
+        "layout": { "$ref": "#/definitions/WorkspaceLayout" },
+        "captured_at": { "type": "string", "format": "date-time" }
+      }
+    }
+  }
+}

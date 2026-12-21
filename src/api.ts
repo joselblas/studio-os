@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { Bootstrap } from "./types";
+import type { AgentSession } from "./workspace-contract";
 
 export const api = {
   bootstrap: () => invoke<Bootstrap>("bootstrap"),
@@ -82,6 +83,8 @@ export const api = {
   setAgentStatus: (agent_id: string, status: string) => invoke("set_agent_status", { agent_id, status }),
 
   clearSampleData: () => invoke("clear_sample_data"),
+
+  getWorkspaceSessions: () => invoke<AgentSession[]>("get_workspace_sessions"),
 
   setAgentAutonomy: (agent_id: string, level: number) => invoke("set_agent_autonomy", { agent_id, level }),
 

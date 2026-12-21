@@ -13,6 +13,7 @@ import { CalendarView } from "./views/CalendarView";
 import { IdeasView } from "./views/IdeasView";
 import { LabView } from "./views/LabView";
 import { SettingsView } from "./views/SettingsView";
+import { WorkspaceView } from "./views/WorkspaceView";
 import { Icon } from "./components/Icon";
 
 type ViewId =
@@ -21,6 +22,7 @@ type ViewId =
   | "tasks"
   | "agents"
   | "control"
+  | "workspace"
   | "lab"
   | "clients"
   | "calendar"
@@ -33,6 +35,7 @@ const NAV: { id: ViewId; label: string; icon: string }[] = [
   { id: "tasks", label: "Tasks", icon: "tasks" },
   { id: "agents", label: "Agents", icon: "agents" },
   { id: "control", label: "Control Room", icon: "control" },
+  { id: "workspace", label: "Workspace", icon: "workspace" },
   { id: "lab", label: "AI Lab", icon: "lab" },
   { id: "clients", label: "Clients", icon: "clients" },
   { id: "calendar", label: "Calendar", icon: "calendar" },
@@ -228,6 +231,7 @@ export default function App() {
         {view === "control" && (
           <ControlRoomView data={data} activeRuns={activeRuns} onReload={reload} showToast={showToast} />
         )}
+        {view === "workspace" && <WorkspaceView onNavigate={(v) => setView(v as ViewId)} />}
         {view === "lab" && <LabView showToast={showToast} />}
         {view === "clients" && <ClientsView data={data} onReload={reload} showToast={showToast} />}
         {view === "calendar" && <CalendarView data={data} onReload={reload} showToast={showToast} />}

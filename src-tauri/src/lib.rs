@@ -6,6 +6,8 @@ mod lab_commands;
 mod lab_scenarios;
 mod models;
 mod settings_commands;
+mod workspace;
+mod workspace_contract;
 
 use db::Db;
 
@@ -44,6 +46,7 @@ pub fn run() {
             commands::set_agent_status,
             commands::set_agent_autonomy,
             commands::clear_sample_data,
+            commands::get_workspace_sessions,
             settings_commands::app_info,
             settings_commands::usage_summary,
             settings_commands::workspace_info,

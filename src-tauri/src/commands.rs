@@ -1,6 +1,8 @@
 use crate::agents::{provider_from_settings, spawn_agent_run};
 use crate::db::{self, Db};
 use crate::models::*;
+use crate::workspace;
+use crate::workspace_contract::AgentSession;
 use rusqlite::params;
 use std::collections::HashMap;
 use tauri::State;
@@ -722,4 +724,122 @@ pub fn set_agent_status(db: State<Db>, agent_id: String, status: String) -> Resu
 pub fn clear_sample_data(db: State<Db>) -> Result<(), String> {
     let conn = db.0.lock().map_err(|e| e.to_string())?;
     crate::db::clear_sample_rows(&conn).map_err(|e| e.to_string())
+}
+
+// ---------- Agent Workspace ----------
+
+/// Returns all agent runs as Agent Workspace sessions, conforming to the
+/// versioned contract (contract/v1/agent-workspace.schema.json).
+///
+/// Each session contains real data from the agent_runs, tasks, and agents
+/// tables — no simulated or fabricated activity.
+#[tauri::command]
+pub fn get_workspace_sessions(db: State<Db>) -> Result<Vec<AgentSession>, String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+
+    // Fetch all agents
+    let mut agents: HashMap<String, Agent> = HashMap::new();
+    {
+        let mut stmt = conn
+            .prepare("SELECT id, name, role, department, status, autonomy_level, provider, model, color, created_at FROM agents")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(Agent {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    role: r.get(2)?,
+                    department: r.get(3)?,
+                    status: r.get(4)?,
+                    autonomy_level: r.get(5)?,
+                    provider: r.get(6)?,
+                    model: r.get(7)?,
+                    color: r.get(8)?,
+                    created_at: r.get(9)?,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            let agent = row.map_err(|e| e.to_string())?;
+            agents.insert(agent.id.clone(), agent);
+        }
+    }
+
+    // Fetch all tasks
+    let mut tasks: HashMap<String, Task> = HashMap::new();
+    {
+        let mut stmt = conn
+            .prepare("SELECT id, project_id, title, description, status, assigned_agent, priority, due, created_at, completed_at, is_sample FROM tasks")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(Task {
+                    id: r.get(0)?,
+                    project_id: r.get(1)?,
+                    title: r.get(2)?,
+                    description: r.get(3)?,
+                    status: r.get(4)?,
+                    assigned_agent: r.get(5)?,
+                    priority: r.get(6)?,
+                    due: r.get(7)?,
+                    created_at: r.get(8)?,
+                    completed_at: r.get(9)?,
+                    is_sample: r.get::<_, i64>(10)? == 1,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            let task = row.map_err(|e| e.to_string())?;
+            tasks.insert(task.id.clone(), task);
+        }
+    }
+
+    // Fetch all agent runs and convert to sessions
+    let mut sessions = Vec::new();
+    {
+        let mut stmt = conn
+            .prepare("SELECT id, agent_id, task_id, project_id, status, mode, started_at, finished_at, tokens_in, tokens_out, cost_estimate, cost_measured, output, progress FROM agent_runs ORDER BY started_at DESC")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(AgentRun {
+                    id: r.get(0)?,
+                    agent_id: r.get(1)?,
+                    task_id: r.get(2)?,
+                    project_id: r.get(3)?,
+                    status: r.get(4)?,
+                    mode: r.get(5)?,
+                    started_at: r.get(6)?,
+                    finished_at: r.get(7)?,
+                    tokens_in: r.get(8)?,
+                    tokens_out: r.get(9)?,
+                    cost_estimate: r.get(10)?,
+                    cost_measured: r.get::<_, i64>(11)? == 1,
+                    output: r.get(12)?,
+                    progress: r.get(13)?,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            let run = row.map_err(|e| e.to_string())?;
+
+            // Skip runs without an associated task (orphaned runs)
+            let task_id = match &run.task_id {
+                Some(tid) => tid.clone(),
+                None => continue,
+            };
+            let task = match tasks.get(&task_id) {
+                Some(t) => t.clone(),
+                None => continue,
+            };
+            let agent = match agents.get(&run.agent_id) {
+                Some(a) => a.clone(),
+                None => continue,
+            };
+
+            sessions.push(workspace::run_to_session(&run, &task, &agent));
+        }
+    }
+
+    Ok(sessions)
 }

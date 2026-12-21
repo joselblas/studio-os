@@ -33,6 +33,12 @@ const PATHS: Record<string, string> = {
   edit: "M4 20h4L20 8l-4-4L4 16v4Zm11-13 3 3",
   send: "M4 12 20 4l-4 8 4 8-16-8Z",
   clock: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Zm0 3v5l3.5 2",
+  workspace:
+    "M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5Zm4 0v14M9 8h8M9 12h8M9 16h5",
+  "panel-left-close":
+    "M9 5H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h4M15 9l-3 3 3 3M9 12h11",
+  "panel-left-open":
+    "M9 5H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h4M13 9l3 3-3 3M9 12h11",
 };
 
 export function Icon({ name, className, size = 18 }: IconProps) {
