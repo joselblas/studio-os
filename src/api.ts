@@ -108,6 +108,12 @@ export const api = {
   chatRoutePreview: (department: string, projectId: string | null, text: string, modelOverride: string | null) =>
     invoke<ChatRoute>("chat_route_preview", { department, projectId, text, modelOverride }),
   chatModels: () => invoke<ChatModels>("chat_models"),
+  knowledgeList: (project_id: string, status?: string | null) => invoke<any>("knowledge_list", { projectId: project_id, status: status ?? null }),
+  knowledgeItem: (id: string) => invoke<string>("knowledge_item", { id }),
+  knowledgeReview: (ids: string[], status: string, category?: string | null, confidence?: string | null) =>
+    invoke<number>("knowledge_review", { ids, status, category: category ?? null, confidence: confidence ?? null }),
+  capabilitiesList: () => invoke<any>("capabilities_list"),
+  capabilityTest: (id: string) => invoke<any>("capability_test", { id }),
   aiControl: () => invoke<any>("ai_control"),
   chatSend: (department: string, projectId: string | null, text: string, modelOverride: string | null) =>
     invoke<{ thread_id: string; user: ChatMessage; assistant: ChatMessage }>("chat_send", { department, projectId, text, modelOverride }),

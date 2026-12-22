@@ -30,7 +30,7 @@ export default function App() {
   const [view, setView] = useState<ViewId>("studio");
   const [data, setData] = useState<Bootstrap | null>(null);
   const [appVersion, setAppVersion] = useState("");
-  const [chatBusy, setChatBusy] = useState<Record<string, string>>({});
+  const [chatBusy, setChatBusy] = useState<Record<string, string[]>>({});
   useEffect(() => {
     api.appInfo().then((i) => setAppVersion(i.version)).catch(() => {});
   }, []);
@@ -72,13 +72,21 @@ export default function App() {
       .catch(() => {});
   }, [data, autoCheck, showToast]);
 
+  // Background onboarding (new client workspace, imported knowledge) finished: refetch.
+  useEffect(() => {
+    const un = listen("studio://data-changed", () => reload());
+    return () => {
+      un.then((f) => f());
+    };
+  }, [reload]);
+
   // Room chat answers in flight (message id -> room), so the stage and nav show real activity.
   useEffect(() => {
-    const un = listen<{ message_id: string; status: string; department: string | null }>("chat://update", (ev) => {
+    const un = listen<{ message_id: string; status: string; department: string | null; owner: string | null }>("chat://update", (ev) => {
       const u = ev.payload;
       setChatBusy((prev) => {
         const next = { ...prev };
-        if (u.status === "pending" && u.department) next[u.message_id] = u.department;
+        if (u.status === "pending" && u.department) next[u.message_id] = [u.department, ...(u.owner && u.owner !== u.department ? [u.owner] : [])];
         else delete next[u.message_id];
         return next;
       });
@@ -166,8 +174,11 @@ export default function App() {
   const workingAgentIds = new Set(
     activeRuns.filter((r) => r.status === "running").map((r) => r.agent_id)
   );
-  const busyRooms = new Set(Object.values(chatBusy));
-  for (const a of data.agents) if (busyRooms.has(a.department)) workingAgentIds.add(a.id);
+  const busyRooms = new Set(Object.values(chatBusy).flat());
+  // The agent that answers is the room lead (and the receptionist when she coordinates).
+  for (const a of data.agents) {
+    if (a.lead_of ? busyRooms.has(a.lead_of) : busyRooms.has(a.department)) workingAgentIds.add(a.id);
+  }
 
   return (
     <div className="app">
@@ -204,7 +215,10 @@ export default function App() {
             setSelectedAgent={setSelectedAgent}
             onReload={reload}
             showToast={showToast}
-            enterRoom={(id) => setView(id as ViewId)}
+            enterRoom={(id, pid) => {
+              if (pid) localStorage.setItem(`studio-os.room.${id}.project`, pid);
+              setView(id as ViewId);
+            }}
           />
         )}
         {DEPARTMENTS.some((d) => d.id === view) && (

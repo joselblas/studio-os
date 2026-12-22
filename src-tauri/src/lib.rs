@@ -1,6 +1,8 @@
 mod adapters;
 mod agents;
 mod chat;
+mod capabilities;
+mod knowledge;
 mod secrets;
 mod commands;
 mod db;
@@ -33,7 +35,7 @@ pub fn run() {
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 let db = handle.state::<Db>();
-                let pid = {
+                let (pid, alejandro) = {
                     let conn = db.0.lock().unwrap();
                     chat::recover_pending(&conn);
                     agents::recover_interrupted(&conn);
@@ -41,11 +43,23 @@ pub fn run() {
                     if let Err(e) = secrets::migrate_plaintext(&conn, &secrets::Keychain) {
                         eprintln!("secret migration skipped: {e}");
                     }
-                    project_intel::ensure_cuentacolores(&conn)
+                    (project_intel::ensure_cuentacolores(&conn), knowledge::ensure_alejandro(&conn))
                 };
                 if let Some(pid) = pid {
                     let _ = project_intel::scan_project_inner(&db, &pid);
                 }
+                // Existing client work is imported as pending knowledge: nothing is active until reviewed.
+                if let Some(pid) = alejandro {
+                    let _ = project_intel::scan_project_inner(&db, &pid);
+                }
+                {
+                    // Capability detection runs subprocesses, so it happens before the lock is taken.
+                    let found = capabilities::discover_public();
+                    let conn = db.0.lock().unwrap();
+                    capabilities::refresh_found(&conn, found);
+                }
+                use tauri::Emitter;
+                let _ = handle.emit("studio://data-changed", ());
             });
             Ok(())
         })
@@ -89,6 +103,11 @@ pub fn run() {
             secrets::set_secret,
             secrets::delete_secret,
             secrets::secret_status,
+            knowledge::knowledge_list,
+            knowledge::knowledge_item,
+            knowledge::knowledge_review,
+            capabilities::capabilities_list,
+            capabilities::capability_test,
             chat::chat_models,
             chat::ai_control,
             chat::chat_send,

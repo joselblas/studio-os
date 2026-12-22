@@ -69,6 +69,9 @@ pub fn scan_project_inner(db: &Db, project_id: &str) -> Result<Value, String> {
         let conn = db.0.lock().map_err(|e| e.to_string())?;
         project_ref(&conn, project_id)?
     };
+    if pr.adapter == "folder" {
+        return crate::knowledge::import_project(db, project_id);
+    }
     let result = match pr.adapter.as_str() {
         "cuentacolores" => adapters::scan_cuentacolores(&pr.root),
         other => Err(format!("no adapter implemented for '{other}'")),
@@ -210,14 +213,27 @@ mod tests {
     fn migrations_apply_once_and_back_up_first() {
         let (dir, conn) = temp_db("mig");
         let v: i64 = conn.query_row("SELECT MAX(version) FROM schema_migrations", [], |r| r.get(0)).unwrap();
-        assert_eq!(v, 2);
+        assert_eq!(v, 5);
         crate::db::run_migrations(&conn, &dir.join("studio-os.db")).unwrap();
         let n: i64 = conn.query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0)).unwrap();
-        assert_eq!(n, 2);
+        assert_eq!(n, 5);
         assert!(dir.join("studio-os.db.bak-before-0001").exists());
         // new tables exist
         conn.execute("INSERT INTO chat_threads (id, department, project_id, created_at, updated_at) VALUES ('t','game',NULL,'x','x')", []).unwrap();
         assert!(conn.execute("INSERT INTO chat_threads (id, department, project_id, created_at, updated_at) VALUES ('t2','game',NULL,'x','x')", []).is_err(), "one thread per scope");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn leads_are_named_and_seeded_agents_keep_their_ids() {
+        let (dir, conn) = temp_db("leads");
+        let lead = |room: &str| -> String { conn.query_row("SELECT name FROM agents WHERE lead_of = ?1", [room], |r| r.get(0)).unwrap() };
+        assert_eq!(
+            ["studio", "game", "video", "app", "design", "clients", "media", "ai"].map(lead),
+            ["Nora", "Pixel", "Dante", "Ada", "Vera", "Leo", "Coco", "Atlas"]
+        );
+        let total: i64 = conn.query_row("SELECT COUNT(*) FROM agents", [], |r| r.get(0)).unwrap();
+        assert_eq!(total, 9 + 5, "nine seeded agents kept, five leads added");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

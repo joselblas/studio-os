@@ -25,6 +25,21 @@ CI runs the same three on every push and pull request.
   and a local model ranked by AI Lab benchmark scores. It never invents agents or skills, never
   uses paid or remote models unless you allow it, and cannot execute work: it proposes, and you
   create tasks.
+- **Reception and room leads**: Studio opens on a Reception tab where Nora, the coordinator,
+  answers general requests. She resolves the project or client you name, pulls its approved
+  knowledge, and hands the question to the lead of the owning room (Pixel for Game Lab, Vera for
+  Design & Research, Leo for Client Services, and so on). It is one model call through the same
+  chat core: specialists are listed as proposals, never started. Leads and Nora have desks on
+  the stage and show as working only while an answer is in flight.
+- **Knowledge import and review**: a project can point at a folder. Studio OS reads it without
+  writing to it (text and Word files are read; PDFs and media are listed from file facts only),
+  and every item arrives as pending with its source, date and a confidence you can correct.
+  Only approved items reach chat. Conversation exports (ChatGPT, Claude) are not imported yet.
+- **Capabilities** (AI Lab tab): what this machine can actually use, with levels
+  missing, installed, available, tested, working. Criterio skills are guidance text handed to a
+  model when a request clearly matches; browser automation (Playwright) can be tested on demand.
+  Nothing runs without a person approving external messages, publishing, commit or push,
+  destructive changes or spending.
 - **Projects with an adapter**: Cuentacolores is read from `~/Estudio/proyectos/cocina-demo`
   (read-only: Studio OS never writes, commits or pushes there). Its state, queue, visual
   production, development facts and knowledge are shown with the project's own claims kept
@@ -35,7 +50,7 @@ CI runs the same three on every push and pull request.
   labelled DRY RUN: no model is called, and no tokens or cost are recorded. Live runs record
   only what the provider reports. Cost is never computed from a flat rate.
 
-A fresh install starts empty. Nothing is seeded.
+A fresh install starts empty apart from the studio's named agents. No projects or clients are seeded.
 
 ## Data and secrets
 

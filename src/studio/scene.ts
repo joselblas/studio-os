@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { DEPARTMENTS, DEPT_MAP } from "./departments";
+import { DEPT_MAP, RECEPTION, STAGE_ROOMS } from "./departments";
 import {
   AgentRig,
   getLabelTexture,
@@ -16,7 +16,7 @@ import {
 export interface StudioSceneOptions {
   onDepartmentClick: (deptId: string) => void;
   onAgentClick: (agentId: string) => void;
-  agents: { id: string; color: string; department: string }[];
+  agents: { id: string; name: string; color: string; department: string; lead_of?: string | null }[];
   activeDepartments: string[];
 }
 
@@ -65,7 +65,7 @@ export function createStudioScene(
   scene.fog = new THREE.FogExp2("#17150f", 0.016);
 
   // ---------- camera ----------
-  const frustum = 15;
+  const frustum = 23;
   const aspect = container.clientWidth / container.clientHeight;
   const camera = new THREE.OrthographicCamera(
     (-frustum * aspect) / 2,
@@ -75,8 +75,8 @@ export function createStudioScene(
     0.1,
     200
   );
-  camera.position.set(18, 17, 21);
-  camera.lookAt(0, 0, 3);
+  camera.position.set(15, 17, 27);
+  camera.lookAt(-3, 0, 6);
 
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
@@ -87,7 +87,7 @@ export function createStudioScene(
   controls.minPolarAngle = 0.45;
   controls.enablePan = true;
   controls.panSpeed = 0.7;
-  controls.target.set(0, 0, 0);
+  controls.target.set(-3, 0, 6);
 
   // ---------- lights ----------
   const hemi = new THREE.HemisphereLight(0xb9ad94, 0x2a2418, 0.55);
@@ -131,7 +131,7 @@ export function createStudioScene(
   const agentStates: AgentState[] = [];
   const agentMeshToId = new Map<THREE.Object3D, string>();
 
-  for (const dept of DEPARTMENTS) {
+  for (const dept of STAGE_ROOMS) {
     const room = new THREE.Group();
     room.position.set(dept.x, 0, dept.z);
 
@@ -256,16 +256,21 @@ export function createStudioScene(
   // ---------- agents ----------
   // Desk slots per department: two desks per room; assign agents round-robin.
   const deskSlots: Record<string, [number, number][]> = {};
-  for (const dept of DEPARTMENTS) {
+  for (const dept of STAGE_ROOMS) {
     deskSlots[dept.id] = [
       [dept.x - 1.9, dept.z - 1.35],
       [dept.x + 1.9, dept.z - 1.35],
+      // overflow: standing next to the shared props, never on top of another agent
+      [dept.x - 0.6, dept.z + 0.9],
+      [dept.x + 0.6, dept.z + 0.9],
     ];
   }
   const slotUse: Record<string, number> = {};
 
-  for (const agent of opts.agents) {
-    const dept = DEPT_MAP[agent.department] ?? DEPARTMENTS[3];
+  // Leads sit at the first desk of their room; operations staff work at the reception.
+  const placed = [...opts.agents].sort((a, b) => Number(!!b.lead_of) - Number(!!a.lead_of));
+  for (const agent of placed) {
+    const dept = agent.lead_of === "studio" || agent.department === "operations" ? RECEPTION : DEPT_MAP[agent.department] ?? RECEPTION;
     const slots = deskSlots[dept.id];
     const idx = slotUse[dept.id] ?? 0;
     slotUse[dept.id] = idx + 1;
@@ -284,6 +289,15 @@ export function createStudioScene(
         agentMeshToId.set(obj, agent.id);
       }
     });
+
+    // Leads wear a small nameplate so rooms read as inhabited by identifiable people.
+    if (agent.lead_of) {
+      const plate = new THREE.Sprite(new THREE.SpriteMaterial({ map: getLabelTexture(agent.name, agent.color), transparent: true, depthTest: false, toneMapped: false, fog: false }));
+      plate.scale.set(2.1, 0.525, 1);
+      plate.position.set(0, 1.55, 0);
+      plate.renderOrder = 11;
+      rig.group.add(plate);
+    }
 
     agentStates.push({ agentId: agent.id, deptId: dept.id, rig, baseY: 0.12 });
   }

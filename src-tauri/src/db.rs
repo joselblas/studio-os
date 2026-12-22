@@ -33,6 +33,9 @@ pub fn init(app_dir: &std::path::Path) -> Connection {
 const MIGRATIONS: &[(i64, &str, &str)] = &[
     (1, "production_core", include_str!("../migrations/0001_production_core.sql")),
     (2, "chat", include_str!("../migrations/0002_chat.sql")),
+    (3, "knowledge_identity", include_str!("../migrations/0003_knowledge_identity.sql")),
+    (4, "category_backfill", include_str!("../migrations/0004_category_backfill.sql")),
+    (5, "capabilities", include_str!("../migrations/0005_capabilities.sql")),
 ];
 
 pub fn run_migrations(conn: &Connection, db_path: &std::path::Path) -> Result<(), String> {

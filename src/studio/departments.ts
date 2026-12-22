@@ -19,6 +19,10 @@ export const DEPARTMENTS: Department[] = [
   { id: "ai", name: "AI Lab", short: "AI LAB", color: "#3f7cb0", scope: "Providers, models, benchmarks, routing, usage and costs.", x: 0, z: 15 },
 ];
 
+/** The reception is part of the 3D floor but is not a room in the sidebar. */
+export const RECEPTION: Department = { id: "studio", name: "Reception", short: "RECEPTION", color: "#2350e8", scope: "General requests, routed to the right room.", x: -10, z: 15 };
+export const STAGE_ROOMS: Department[] = [...DEPARTMENTS, RECEPTION];
+
 export const DEPT_MAP: Record<string, Department> = Object.fromEntries(
   DEPARTMENTS.map((d) => [d.id, d])
 );

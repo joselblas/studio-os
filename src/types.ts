@@ -60,6 +60,8 @@ export interface Agent {
   model: string;
   color: string;
   created_at: string;
+  lead_of?: string | null;
+  avatar?: string | null;
 }
 
 export interface AgentRun {
@@ -121,6 +123,8 @@ export interface ChatRoute {
   matched_keywords: string[];
   project_id: string | null;
   agent: { id: string; name: string; role: string; department: string; kind: string } | null;
+  coordinator?: { name: string; role: string } | null;
+  specialists?: { name: string; role: string }[];
   skills: unknown[];
   tools: { name: string; kind: string; source: string; executable_from_chat: boolean }[];
   context_used: { kind: string; title: string; source: string; chars: number }[];

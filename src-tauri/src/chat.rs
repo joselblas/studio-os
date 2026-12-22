@@ -39,6 +39,7 @@ pub struct Dept {
 }
 
 pub const DEPTS: &[Dept] = &[
+    Dept { id: "studio", name: "Studio Reception", scope: "General requests. The receptionist understands the request, finds the project or client, retrieves what the studio already knows and hands the work to the right room.", keywords: &[] },
     Dept { id: "game", name: "Game Lab", scope: "Game production: design, mechanics, characters, worlds, assets, engine work and playtesting.",
         keywords: &["juego", "game", "gameplay", "mecánica", "mecanica", "pixi", "sprite", "personaje", "character", "nivel", "level", "rig", "paralaje", "parallax", "escena", "cuentacolores", "marbles", "mundo", "zona"] },
     Dept { id: "video", name: "Video Production", scope: "Video projects: scripts, storyboards, editing workflows, assets, renders and deliverables.",
@@ -66,6 +67,17 @@ fn hits(text: &str, d: &Dept) -> usize {
 
 /// Returns (owner department, handed_off, matched keywords of the owner).
 pub fn owner_department(text: &str, current: &str) -> (String, bool, Vec<String>) {
+    if current == "studio" {
+        // Reception hands off on a single clear keyword hit; with none, the receptionist answers herself.
+        let best = DEPTS.iter().filter(|d| d.id != "studio").map(|d| (d, hits(text, d))).max_by_key(|(_, h)| *h);
+        if let Some((d, h)) = best {
+            if h >= 1 {
+                let l = text.to_lowercase();
+                return (d.id.to_string(), true, d.keywords.iter().filter(|k| l.contains(*k)).map(|k| k.to_string()).collect());
+            }
+        }
+        return ("studio".into(), false, vec![]);
+    }
     let cur_hits = dept(current).map(|d| hits(text, d)).unwrap_or(0);
     let mut best = (current.to_string(), cur_hits);
     for d in DEPTS.iter().filter(|d| d.id != current) {
@@ -247,7 +259,7 @@ pub fn build_pack(conn: &Connection, department: &str, project_id: Option<&str>,
             push(&mut text, &mut used, "snapshot", "Project state (latest scan)", "project_snapshots", &s);
         }
         // Stored context items: the project's rules first, then the most relevant paragraphs.
-        if let Ok(mut stmt) = conn.prepare("SELECT kind, title, content, stale, source_path FROM context_items WHERE project_id = ?1 ORDER BY (kind = 'instruction') DESC, title") {
+        if let Ok(mut stmt) = conn.prepare("SELECT kind, title, content, stale, source_path FROM context_items WHERE project_id = ?1 AND review_status = 'approved' AND content != '' ORDER BY (kind = 'instruction') DESC, title") {
             let rows: Vec<(String, String, String, bool, Option<String>)> = stmt
                 .query_map(params![pid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, i64>(3)? == 1, r.get(4)?)))
                 .map(|r| r.flatten().collect())
@@ -266,6 +278,10 @@ pub fn build_pack(conn: &Connection, department: &str, project_id: Option<&str>,
                 }
             }
         }
+        let pending: i64 = conn.query_row("SELECT COUNT(*) FROM context_items WHERE project_id = ?1 AND review_status = 'pending'", params![pid], |r| r.get(0)).unwrap_or(0);
+        if pending > 0 {
+            push(&mut text, &mut used, "review", "Imported knowledge waiting for review", "context_items", &format!("{pending} imported item(s) for this project have not been approved yet and are NOT part of this context. Say so if the answer might depend on them."));
+        }
         if let Ok(mut stmt) = conn.prepare("SELECT title, decision, rationale FROM decisions WHERE (project_id = ?1 OR project_id IS NULL) AND status = 'accepted' ORDER BY decided_at DESC LIMIT 8") {
             let rows: Vec<String> = stmt.query_map(params![pid], |r| Ok(format!("- {}: {} ({})", r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))).map(|r| r.flatten().collect()).unwrap_or_default();
             if !rows.is_empty() {
@@ -278,6 +294,13 @@ pub fn build_pack(conn: &Connection, department: &str, project_id: Option<&str>,
                 push(&mut text, &mut used, "tasks", "Open Studio OS tasks", "tasks", &rows.join("\n"));
             }
         }
+    } else if department == "studio" {
+        if let Ok(mut stmt) = conn.prepare("SELECT p.name, p.department, p.status, IFNULL(c.name || ' (' || c.company || ')', '-'), (SELECT COUNT(*) FROM context_items i WHERE i.project_id = p.id AND i.review_status = 'approved'), (SELECT COUNT(*) FROM context_items i WHERE i.project_id = p.id AND i.review_status = 'pending') FROM projects p LEFT JOIN clients c ON c.id = p.client_id WHERE p.is_sample = 0 AND p.archived_at IS NULL") {
+            let rows: Vec<String> = stmt.query_map([], |r| Ok(format!("- {} (room {}, status {}, client {}; approved knowledge items {}, waiting for review {})", r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, i64>(4)?, r.get::<_, i64>(5)?))).map(|r| r.flatten().collect()).unwrap_or_default();
+            push(&mut text, &mut used, "projects", "Projects in the studio", "projects, clients, context_items", &if rows.is_empty() { "No projects are registered yet.".to_string() } else { rows.join("\n") });
+        }
+        let leads: Vec<String> = conn.prepare("SELECT name, role, lead_of FROM agents WHERE lead_of IS NOT NULL AND enabled = 1 ORDER BY name").and_then(|mut s| s.query_map([], |r| Ok(format!("- {} ({}) leads {}", r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))).map(|r| r.flatten().collect())).unwrap_or_default();
+        push(&mut text, &mut used, "team", "Room leads", "agents", &leads.join("\n"));
     } else {
         if let Ok(mut stmt) = conn.prepare("SELECT name, status, description FROM projects WHERE department = ?1 AND is_sample = 0 AND archived_at IS NULL") {
             let rows: Vec<String> = stmt.query_map(params![department], |r| Ok(format!("- {} [{}] {}", r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?.chars().take(160).collect::<String>()))).map(|r| r.flatten().collect()).unwrap_or_default();
@@ -300,11 +323,15 @@ pub fn build_pack(conn: &Connection, department: &str, project_id: Option<&str>,
 pub fn pick_agent(conn: &Connection, owner: &str, text: &str) -> (Option<Value>, Vec<String>) {
     let mut notes = vec![];
     let q = |dept: &str| -> Vec<(String, String, String, String)> {
-        conn.prepare("SELECT id, name, role, department FROM agents WHERE department = ?1 AND enabled = 1 ORDER BY name")
+        conn.prepare("SELECT id, name, role, department FROM agents WHERE department = ?1 AND enabled = 1 ORDER BY (lead_of IS NULL), name")
             .and_then(|mut s| s.query_map(params![dept], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map(|r| r.flatten().collect()))
             .unwrap_or_default()
     };
-    let mut pool = q(owner);
+    let mut pool = if owner == "studio" {
+        conn.prepare("SELECT id, name, role, department FROM agents WHERE lead_of = 'studio' AND enabled = 1").and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map(|r| r.flatten().collect())).unwrap_or_default()
+    } else {
+        q(owner)
+    };
     if pool.is_empty() {
         notes.push(format!("No specialist is registered for {}; using a studio-level agent from the operations team.", dept(owner).map(|d| d.name).unwrap_or(owner)));
         pool = q("operations");
@@ -324,10 +351,55 @@ pub fn pick_agent(conn: &Connection, owner: &str, text: &str) -> (Option<Value>,
 // Route
 // ---------------------------------------------------------------------------------------
 
+/// Finds the one project the request is about, by project name or client name. None when there is
+/// no match or the match is ambiguous.
+pub fn resolve_project(conn: &Connection, text: &str) -> Option<(String, String, String)> {
+    let l = text.to_lowercase();
+    let mut stmt = conn
+        .prepare("SELECT p.id, p.name, p.department, IFNULL(c.name,''), IFNULL(c.company,'') FROM projects p LEFT JOIN clients c ON c.id = p.client_id WHERE p.is_sample = 0 AND p.archived_at IS NULL")
+        .ok()?;
+    let rows: Vec<(String, String, String, String, String)> = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).ok()?.flatten().collect();
+    let matches: Vec<_> = rows
+        .into_iter()
+        .filter(|(_, name, _, cname, company)| {
+            let n = name.to_lowercase();
+            // Whole project name, or the client's name or business name (at least 5 characters, to avoid noise).
+            (n.len() >= 5 && l.contains(&n)) || (cname.chars().count() >= 5 && l.contains(&cname.to_lowercase())) || (company.chars().count() >= 8 && l.contains(&company.to_lowercase()))
+        })
+        .collect();
+    if matches.len() == 1 {
+        let m = &matches[0];
+        Some((m.0.clone(), m.1.clone(), m.2.clone()))
+    } else {
+        None
+    }
+}
+
 pub fn build_route(conn: &Connection, current: &str, project_id: Option<&str>, text: &str, model_override: Option<&str>) -> Value {
-    let (owner, handoff, matched) = owner_department(text, current);
+    let (mut owner, mut handoff, mut matched) = owner_department(text, current);
     let intent = classify_intent(text);
+    let mut notes_early: Vec<String> = vec![];
+    // A project or client named in the request wins over the room's selection: the user asked about it.
+    let resolved = if project_id.is_none() { resolve_project(conn, text) } else { None };
+    let project_id = project_id.or(resolved.as_ref().map(|r| r.0.as_str()));
+    if let Some((_, pname, pdept)) = &resolved {
+        notes_early.push(format!("Matched the project \"{pname}\" from the request."));
+        if current == "studio" && matched.is_empty() {
+            owner = pdept.clone();
+            handoff = owner != "studio";
+        }
+    }
     let (agent, mut notes) = pick_agent(conn, &owner, text);
+    notes.extend(notes_early);
+    let specialists: Vec<Value> = conn
+        .prepare("SELECT name, role FROM agents WHERE department = ?1 AND enabled = 1 AND lead_of IS NULL ORDER BY name")
+        .and_then(|mut s| s.query_map(params![owner], |r| Ok(json!({"name": r.get::<_, String>(0)?, "role": r.get::<_, String>(1)?}))).map(|r| r.flatten().collect()))
+        .unwrap_or_default();
+    let coordinator: Value = if current == "studio" {
+        conn.query_row("SELECT name, role FROM agents WHERE lead_of = 'studio'", [], |r| Ok(json!({"name": r.get::<_, String>(0)?, "role": r.get::<_, String>(1)?}))).unwrap_or(Value::Null)
+    } else {
+        Value::Null
+    };
     // The pack is built for the owner department; the project stays the one selected in the room.
     let pack = build_pack(conn, &owner, project_id, text);
     let mut candidates = model_candidates(conn);
@@ -353,7 +425,11 @@ pub fn build_route(conn: &Connection, current: &str, project_id: Option<&str>, t
     if handoff {
         notes.push(format!("The request matches {} better than {} (keywords: {}). Answering from {}.", dept(&owner).map(|d| d.name).unwrap_or(&owner), dept(current).map(|d| d.name).unwrap_or(current), matched.join(", "), dept(&owner).map(|d| d.name).unwrap_or(&owner)));
     }
-    notes.push("Skills: Studio OS has no skills registry yet, so no skill is invoked. Agents are role personas, not autonomous processes.".into());
+    let skill = crate::capabilities::select_skill(conn, &owner, text);
+    match &skill {
+        Some(s) => notes.push(format!("Skill applied: {} from {} (guidance text given to the model; level {}). Nothing is executed.", s["name"].as_str().unwrap_or(""), s["source"].as_str().unwrap_or(""), s["level"].as_str().unwrap_or(""))),
+        None => notes.push("No registered skill matched this request. Agents are role personas, not autonomous processes.".into()),
+    }
     notes.push("Chat proposes and explains. It does not execute work, run project tools, or write to any repository.".into());
     json!({
         "intent": intent,
@@ -363,7 +439,9 @@ pub fn build_route(conn: &Connection, current: &str, project_id: Option<&str>, t
         "matched_keywords": matched,
         "project_id": project_id,
         "agent": agent,
-        "skills": [],
+        "coordinator": coordinator,
+        "specialists": specialists,
+        "skills": skill.map(|s| vec![s]).unwrap_or_default(),
         "tools": pack.tools,
         "context_used": pack.used,
         "context_chars": pack.text.len(),
@@ -378,8 +456,21 @@ pub fn build_route(conn: &Connection, current: &str, project_id: Option<&str>, t
 // ---------------------------------------------------------------------------------------
 
 pub fn build_prompt(route: &Value, pack_text: &str, history: &[(String, String)], question: &str) -> String {
-    let agent = route["agent"]["name"].as_str().map(|n| format!("You answer as {}, the {} of this studio (a role persona, not a separate system).", n, route["agent"]["role"].as_str().unwrap_or("specialist"))).unwrap_or_else(|| "You are a studio specialist.".into());
+    let mut agent = route["agent"]["name"].as_str().map(|n| format!("You answer as {}, the {} of this studio (a role persona, not a separate system).", n, route["agent"]["role"].as_str().unwrap_or("specialist"))).unwrap_or_else(|| "You are a studio specialist.".into());
+    if let Some(nora) = route["coordinator"]["name"].as_str() {
+        let lead = route["agent"]["name"].as_str().unwrap_or("the room lead");
+        if route["handoff"] == true {
+            agent = format!("You are {nora}, the studio's receptionist and coordinator. This request belongs to {} (led by {lead}). Begin with one short sentence saying that you are bringing {lead} in and why, then continue as {lead}. Available specialists in that room, who can be proposed but are not running: {}. Do not claim anyone has started working.", dept(route["owner_department"].as_str().unwrap_or("")).map(|d| d.name).unwrap_or("that room"),
+                route["specialists"].as_array().map(|a| a.iter().map(|s| format!("{} ({})", s["name"].as_str().unwrap_or(""), s["role"].as_str().unwrap_or(""))).collect::<Vec<_>>().join(", ")).filter(|s| !s.is_empty()).unwrap_or_else(|| "none registered".into()));
+        } else {
+            agent = format!("You are {nora}, the studio's receptionist and coordinator. If the request is a greeting or general, answer briefly and say which projects the studio has, from the context only.");
+        }
+    }
     let d = dept(route["owner_department"].as_str().unwrap_or("")).map(|d| d.name).unwrap_or("the studio");
+    let skill_text = route["skills"].as_array().and_then(|a| a.first()).and_then(|s| {
+        let body = crate::capabilities::skill_body(std::path::Path::new(s["path"].as_str()?), 3500)?;
+        Some(format!("SKILL GUIDANCE ({} from {}). Follow it as method guidance; it does not give you any tool.\n{}\n\n", s["name"].as_str()?, s["source"].as_str()?, body))
+    }).unwrap_or_default();
     let intent = route["intent"].as_str().unwrap_or("question");
     let shape = if intent == "question" {
         "Answer directly and briefly. Add detail only if it matters."
@@ -401,7 +492,7 @@ RULES\n\
 - The project repository is read-only for Studio OS. Never suggest committing or pushing on the user's behalf.\n\
 - No em dashes, no emojis.\n\
 - {shape}\n\n\
-CONTEXT\n{pack_text}\n\
+{skill_text}CONTEXT\n{pack_text}\n\
 {}CURRENT REQUEST ({intent}):\n{question}\n",
         if hist.is_empty() { String::new() } else { format!("RECENT CONVERSATION\n{hist}\n") }
     )
@@ -542,7 +633,11 @@ fn emit(app: &tauri::AppHandle, thread_id: &str, message_id: &str, status: &str,
     let department: Option<String> = app.state::<Db>().0.lock().ok().and_then(|c| {
         c.query_row("SELECT department FROM chat_threads WHERE id = ?1", [thread_id], |r| r.get(0)).ok()
     });
-    let _ = app.emit("chat://update", json!({"thread_id": thread_id, "message_id": message_id, "status": status, "progress": progress, "department": department}));
+    // The room that owns the answer can differ from the room asked (reception hands work to a lead).
+    let owner: Option<String> = app.state::<Db>().0.lock().ok().and_then(|c| {
+        c.query_row("SELECT route FROM chat_messages WHERE id = ?1", [message_id], |r| r.get::<_, String>(0)).ok()
+    }).and_then(|r| serde_json::from_str::<Value>(&r).ok()).and_then(|v| v["owner_department"].as_str().map(String::from));
+    let _ = app.emit("chat://update", json!({"thread_id": thread_id, "message_id": message_id, "status": status, "progress": progress, "department": department, "owner": owner}));
 }
 
 fn finish(app: &tauri::AppHandle, thread_id: &str, aid: &str, status: &str, content: &str, route: &Value, model: Option<&str>, usage: (Option<i64>, Option<i64>, Option<f64>), wall_ms: i64, error: Option<&str>) {
@@ -569,7 +664,8 @@ fn run_chat(app: tauri::AppHandle, thread_id: String, aid: String, department: S
         };
         let route = build_route(&conn, &department, project_id.as_deref(), &text, model_override.as_deref());
         let owner = route["owner_department"].as_str().unwrap_or(&department).to_string();
-        let pack = build_pack(&conn, &owner, project_id.as_deref(), &text);
+        let resolved_project = route["project_id"].as_str().map(String::from);
+        let pack = build_pack(&conn, &owner, resolved_project.as_deref(), &text);
         let history: Vec<(String, String)> = conn
             .prepare("SELECT role, content FROM chat_messages WHERE thread_id = ?1 AND id != ?2 AND status != 'pending' AND content != '' ORDER BY created_at DESC, rowid DESC LIMIT 6")
             .and_then(|mut s| s.query_map(params![thread_id, aid], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).map(|r| r.flatten().collect::<Vec<_>>()))
@@ -727,6 +823,65 @@ mod tests {
         assert_eq!(r["skills"].as_array().unwrap().len(), 0);
         assert_eq!(r["executable"], false);
         assert_eq!(r["owner_department"], "media");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod reception_tests {
+    use super::*;
+
+    fn db(tag: &str) -> (std::path::PathBuf, Connection) {
+        let dir = std::env::temp_dir().join(format!("sos_r_{tag}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let conn = crate::db::init(&dir);
+        (dir, conn)
+    }
+
+    #[test]
+    fn reception_hands_off_by_project_and_names_the_lead() {
+        let (dir, c) = db("recep");
+        c.execute("INSERT INTO projects (id, name, department, status, description, priority, created_at, updated_at, is_sample) VALUES ('p1','Cuentacolores','game','active','','high','x','x',0)", []).unwrap();
+        let r = build_route(&c, "studio", None, "¿En qué estado está Cuentacolores?", None);
+        assert_eq!(r["owner_department"], "game");
+        assert_eq!(r["project_id"], "p1");
+        assert_eq!(r["agent"]["name"], "Pixel", "the room lead answers");
+        assert_eq!(r["coordinator"]["name"], "Nora");
+        assert!(r["specialists"].as_array().unwrap().iter().any(|s| s["name"] == "Bits"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reception_with_no_match_stays_with_nora() {
+        let (dir, c) = db("recep2");
+        let r = build_route(&c, "studio", None, "hola", None);
+        assert_eq!(r["owner_department"], "studio");
+        assert_eq!(r["agent"]["name"], "Nora");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unapproved_knowledge_is_not_in_the_context() {
+        let (dir, c) = db("know");
+        c.execute("INSERT INTO projects (id, name, department, status, description, priority, created_at, updated_at, is_sample) VALUES ('p','Compro Oro','clients','active','','medium','x','x',0)", []).unwrap();
+        for (id, st, body) in [("a", "approved", "El presupuesto aprobado fue de dos reels semanales."), ("b", "pending", "El precio secreto pendiente de revisar.")] {
+            c.execute("INSERT INTO context_items (id, project_id, kind, title, source_kind, content, discovered_at, updated_at, review_status) VALUES (?1,'p','doc',?1,'file',?2,'x','x',?3)", params![id, body, st]).unwrap();
+        }
+        let pack = build_pack(&c, "clients", Some("p"), "presupuesto precio reels semanales");
+        assert!(pack.text.contains("dos reels"));
+        assert!(!pack.text.contains("secreto"));
+        assert!(pack.text.contains("waiting for review"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn client_name_resolves_the_project() {
+        let (dir, c) = db("client");
+        c.execute("INSERT INTO clients (id, name, company, status, created_at, is_sample) VALUES ('c','Alejandro','Compro Oro Puerta de Jerez','active','x',0)", []).unwrap();
+        c.execute("INSERT INTO projects (id, name, department, status, client_id, description, priority, created_at, updated_at, is_sample) VALUES ('p','Alejandro — Compro Oro Puerta de Jerez','clients','active','c','','medium','x','x',0)", []).unwrap();
+        assert_eq!(resolve_project(&c, "qué le prometimos a Alejandro la última vez").map(|r| r.0), Some("p".into()));
+        assert_eq!(resolve_project(&c, "nada que ver"), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -5,6 +5,8 @@ import { PixelSprite } from "../components/PixelSprite";
 import { RoomChat } from "../components/RoomChat";
 import { AiControl } from "../components/AiControl";
 import { ProjectIntelPanel } from "../components/ProjectIntel";
+import { Capabilities } from "../components/Capabilities";
+import { KnowledgeReview } from "../components/KnowledgeReview";
 import { ProjectsView } from "./ProjectsView";
 import { TasksView } from "./TasksView";
 import { AgentsView } from "./AgentsView";
@@ -23,7 +25,7 @@ interface Props {
   showToast: (msg: string, error?: boolean) => void;
 }
 
-type Tab = "chat" | "project" | "projects" | "tasks" | "agents" | "activity" | "clients" | "ideas" | "lab" | "control" | "sessions";
+type Tab = "chat" | "project" | "projects" | "tasks" | "agents" | "activity" | "clients" | "ideas" | "lab" | "control" | "capabilities" | "sessions";
 
 const SUGGESTIONS: Record<string, string[]> = {
   game: ["What is in progress right now?", "What is pending in visual production?", "Summarise the architecture and where DOM and PixiJS meet", "Propose the next three steps for the queue"],
@@ -38,6 +40,7 @@ const SUGGESTIONS: Record<string, string[]> = {
 export function RoomView({ room, data, activeRuns, workingAgentIds, onReload, showToast }: Props) {
   const dept = DEPT_MAP[room];
   const projects = useMemo(() => data.projects.filter((p) => p.department === room), [data.projects, room]);
+  const lead = data.agents.find((a) => a.lead_of === room);
   const storeKey = `studio-os.room.${room}.project`;
   const [projectId, setProjectId] = useState<string | null>(null);
 
@@ -53,7 +56,7 @@ export function RoomView({ room, data, activeRuns, workingAgentIds, onReload, sh
 
   const tabs: { id: Tab; label: string }[] = useMemo(() => {
     const t: { id: Tab; label: string }[] = [];
-    if (room === "ai") t.push({ id: "lab", label: "Lab" }, { id: "control", label: "Routing" });
+    if (room === "ai") t.push({ id: "lab", label: "Lab" }, { id: "control", label: "Routing" }, { id: "capabilities", label: "Capabilities" });
     t.push({ id: "chat", label: "Chat" });
     if (hasAdapter) t.push({ id: "project", label: "Project" });
     t.push({ id: "projects", label: "Projects" }, { id: "tasks", label: "Tasks" }, { id: "agents", label: "Agents" }, { id: "activity", label: "Activity" });
@@ -93,6 +96,13 @@ export function RoomView({ room, data, activeRuns, workingAgentIds, onReload, sh
         <div className="room-title">
           <h1>{dept.name}</h1>
           <p>{dept.scope}</p>
+          {lead && (
+            <p className="room-lead">
+              <span className="lead-dot" style={{ background: lead.color }} />
+              Led by <b>{lead.name}</b>, {lead.role}
+              {workingAgentIds.has(lead.id) ? " (working now)" : ""}
+            </p>
+          )}
         </div>
         <label className="room-project">
           <span className="eyebrow">Project</span>
@@ -121,7 +131,9 @@ export function RoomView({ room, data, activeRuns, workingAgentIds, onReload, sh
         {tab === "chat" && (
           <RoomChat department={room} projectId={projectId} projectName={project?.name ?? null} suggestions={SUGGESTIONS[room] ?? []} showToast={showToast} onReload={onReload} />
         )}
-        {tab === "project" && project && <div className="view"><ProjectIntelPanel projectId={project.id} showToast={showToast} /></div>}
+        {tab === "project" && project && (project.adapter_kind === "folder"
+          ? <KnowledgeReview projectId={project.id} folder={project.workspace_path} showToast={showToast} />
+          : <div className="view"><ProjectIntelPanel projectId={project.id} showToast={showToast} /></div>)}
         {tab === "projects" && <ProjectsView scopeDept={room} data={scoped} onReload={onReload} showToast={showToast} />}
         {tab === "tasks" && <TasksView data={scoped} activeRuns={scopedRuns} onReload={onReload} showToast={showToast} />}
         {tab === "agents" && (
@@ -132,6 +144,7 @@ export function RoomView({ room, data, activeRuns, workingAgentIds, onReload, sh
         {tab === "ideas" && <IdeasView data={data} onReload={onReload} showToast={showToast} />}
         {tab === "lab" && <LabView showToast={showToast} />}
         {tab === "control" && <AiControl showToast={showToast} />}
+        {tab === "capabilities" && <Capabilities showToast={showToast} />}
         {tab === "sessions" && <WorkspaceView onNavigate={() => {}} />}
       </div>
     </div>

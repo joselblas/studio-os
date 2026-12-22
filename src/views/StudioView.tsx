@@ -33,7 +33,7 @@ export function StudioView(props: Props) {
   const sceneRef = useRef<StudioSceneHandle | null>(null);
 
   const agentsForScene = useMemo(
-    () => data.agents.map((a) => ({ id: a.id, color: a.color, department: a.department })),
+    () => data.agents.map((a) => ({ id: a.id, name: a.name, color: a.color, department: a.department, lead_of: a.lead_of ?? null })),
     [data.agents]
   );
 
@@ -52,6 +52,7 @@ export function StudioView(props: Props) {
       agents: agentsForScene,
       activeDepartments,
       onDepartmentClick: (deptId) => {
+        if (deptId === "studio") return; // the reception is not a room
         setSelectedDept(deptId);
         setSelectedAgent(null);
       },

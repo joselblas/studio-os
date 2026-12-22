@@ -129,7 +129,7 @@ pub fn bootstrap(db: State<Db>) -> Result<Bootstrap, String> {
     let mut agents = vec![];
     {
         let mut stmt = conn
-            .prepare("SELECT id, name, role, department, status, autonomy_level, provider, model, color, created_at FROM agents ORDER BY name")
+            .prepare("SELECT id, name, role, department, status, autonomy_level, provider, model, color, created_at, lead_of, avatar FROM agents ORDER BY name")
             .map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map([], |r| {
@@ -144,6 +144,8 @@ pub fn bootstrap(db: State<Db>) -> Result<Bootstrap, String> {
                     model: r.get(7)?,
                     color: r.get(8)?,
                     created_at: r.get(9)?,
+                    lead_of: r.get(10)?,
+                    avatar: r.get(11)?,
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -764,6 +766,8 @@ pub fn get_workspace_sessions(db: State<Db>) -> Result<Vec<AgentSession>, String
                     model: r.get(7)?,
                     color: r.get(8)?,
                     created_at: r.get(9)?,
+                    lead_of: None,
+                    avatar: None,
                 })
             })
             .map_err(|e| e.to_string())?;

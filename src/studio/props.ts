@@ -394,6 +394,28 @@ export function makeDeptProps(deptId: string, color: string): THREE.Group {
       g.add(rug);
       break;
     }
+    case "studio": {
+      // reception counter with a bell and a sign
+      const counter = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.95, 0.7), matte("#3d382e"));
+      counter.position.set(0, 0.6, 0.55);
+      counter.castShadow = true;
+      counter.receiveShadow = true;
+      const top = new THREE.Mesh(
+        new THREE.BoxGeometry(3.5, 0.06, 0.8),
+        new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.7 })
+      );
+      top.position.set(0, 1.1, 0.55);
+      const bell = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), matte("#d9c27a", { roughness: 0.4 }));
+      bell.position.set(1.0, 1.13, 0.55);
+      g.add(counter, top, bell);
+      // two visitor chairs
+      for (const x of [-1.6, 1.6]) {
+        const c = makeChair("#2a4fbf");
+        c.position.set(x, 0.12, 2.6);
+        g.add(c);
+      }
+      break;
+    }
     case "media": {
       // ring light
       const ring = new THREE.Group();

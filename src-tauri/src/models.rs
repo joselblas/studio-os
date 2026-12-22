@@ -70,6 +70,10 @@ pub struct Agent {
     pub model: String,
     pub color: String,
     pub created_at: String,
+    #[serde(default)]
+    pub lead_of: Option<String>,
+    #[serde(default)]
+    pub avatar: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

@@ -3,6 +3,8 @@ import type { AgentRun, Bootstrap } from "../types";
 import { StudioView } from "./StudioView";
 import { ControlRoomView } from "./ControlRoomView";
 import { CalendarView } from "./CalendarView";
+import { RoomChat } from "../components/RoomChat";
+import { PixelSprite } from "../components/PixelSprite";
 
 interface Props {
   data: Bootstrap;
@@ -14,25 +16,48 @@ interface Props {
   setSelectedAgent: (a: string | null) => void;
   onReload: () => Promise<void> | void;
   showToast: (msg: string, error?: boolean) => void;
-  enterRoom: (id: string) => void;
+  enterRoom: (id: string, projectId?: string | null) => void;
 }
 
-type Tab = "stage" | "control" | "calendar";
+type Tab = "reception" | "stage" | "control" | "calendar";
 
 // Reception: the studio floor, plus the two cross-studio views (approvals and runs, schedule).
 export function StudioHome(props: Props) {
-  const [tab, setTab] = useState<Tab>("stage");
+  const [tab, setTab] = useState<Tab>("reception");
+  const nora = props.data.agents.find((a) => a.lead_of === "studio");
+  const real = props.data.projects.filter((p) => !p.is_sample);
   const awaiting = props.activeRuns.filter((r) => r.status === "awaiting_approval").length;
   return (
     <div className="home">
       <div className="room-tabs home-tabs" role="tablist">
-        {([["stage", "Studio floor"], ["control", `Control room${awaiting ? ` (${awaiting} need you)` : ""}`], ["calendar", "Calendar"]] as [Tab, string][]).map(([id, label]) => (
+        {([["reception", "Reception"], ["stage", "Studio floor"], ["control", `Control room${awaiting ? ` (${awaiting} need you)` : ""}`], ["calendar", "Calendar"]] as [Tab, string][]).map(([id, label]) => (
           <button key={id} role="tab" aria-selected={tab === id} className={`room-tab ${tab === id ? "active" : ""}`} onClick={() => setTab(id)}>
             {label}
           </button>
         ))}
       </div>
       <div className="home-body">
+        {tab === "reception" && (
+          <div className="reception">
+            <div className="reception-head">
+              <PixelSprite name="studio" size={36} />
+              <div>
+                <div className="reception-name">{nora?.name ?? "Reception"}</div>
+                <div className="muted">{nora?.role ?? "Receptionist and studio coordinator"}</div>
+              </div>
+            </div>
+            <RoomChat
+              department="studio"
+              projectId={null}
+              projectName={null}
+              greeting={`Hi, I'm ${nora?.name ?? "the receptionist"}. Tell me what you need. I know the studio's projects and clients, I look up what has been approved as knowledge, and I bring in the right room lead. I do not run anything myself.`}
+              suggestions={real.filter((p) => p.department !== "ai").slice(0, 3).map((p) => `What is the current state of ${p.name}?`)}
+              showToast={props.showToast}
+              onReload={props.onReload as () => Promise<void>}
+              onOpenRoom={(room, pid) => props.enterRoom(room, pid)}
+            />
+          </div>
+        )}
         {tab === "stage" && (
           <StudioView
             data={props.data}

@@ -226,6 +226,8 @@ mod tests {
             model: "studio-sim-v1".to_string(),
             color: "#8b5cf6".to_string(),
             created_at: "2024-01-01T00:00:00".to_string(),
+            lead_of: None,
+            avatar: None,
         }
     }
 

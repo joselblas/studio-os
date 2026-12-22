@@ -13,11 +13,14 @@ interface Props {
   suggestions: string[];
   showToast: (msg: string, error?: boolean) => void;
   onReload: () => Promise<void>;
+  greeting?: string;
+  /** Reception hands a conversation to a room (and project). */
+  onOpenRoom?: (room: string, projectId: string | null) => void;
 }
 
 const INTENT_LABEL: Record<string, string> = { question: "Question", proposal: "Proposal", task: "Task request" };
 
-export function RoomChat({ department, projectId, projectName, suggestions, showToast, onReload }: Props) {
+export function RoomChat({ department, projectId, projectName, suggestions, showToast, onReload, greeting, onOpenRoom }: Props) {
   const [threadId, setThreadId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [progress, setProgress] = useState<Record<string, string>>({});
@@ -102,7 +105,7 @@ export function RoomChat({ department, projectId, projectName, suggestions, show
           <div className="chat-empty">
             <div className="eyebrow">{room?.name} chat</div>
             <p>
-              {projectName
+              {greeting ? greeting : projectName
                 ? `Ask about ${projectName}. Answers use the project's real state, rules and history, and say when something is unknown.`
                 : `Ask anything about ${room?.name ?? "this room"}. Select a project above to give the chat its context.`}
             </p>
@@ -116,7 +119,7 @@ export function RoomChat({ department, projectId, projectName, suggestions, show
           </div>
         )}
         {messages.map((m) => (
-          <MessageView key={m.id} m={m} progress={progress[m.id]} projectId={projectId} showToast={showToast} onReload={onReload} />
+          <MessageView key={m.id} m={m} progress={progress[m.id]} projectId={projectId} showToast={showToast} onReload={onReload} onOpenRoom={onOpenRoom} />
         ))}
         <div ref={endRef} />
       </div>
@@ -186,7 +189,7 @@ function firstLine(s: string): string {
   return line.slice(0, 120);
 }
 
-function MessageView({ m, progress, projectId, showToast, onReload }: { m: ChatMessage; progress?: string; projectId: string | null; showToast: (msg: string, error?: boolean) => void; onReload: () => Promise<void> }) {
+function MessageView({ m, progress, projectId, showToast, onReload, onOpenRoom }: { m: ChatMessage; progress?: string; projectId: string | null; showToast: (msg: string, error?: boolean) => void; onReload: () => Promise<void>; onOpenRoom?: (room: string, projectId: string | null) => void }) {
   const [open, setOpen] = useState(false);
   const [taskTitle, setTaskTitle] = useState<string | null>(null);
   const [made, setMade] = useState<string | null>(null);
@@ -200,7 +203,7 @@ function MessageView({ m, progress, projectId, showToast, onReload }: { m: ChatM
     );
   }
   const r = m.route;
-  const who = r?.agent ? `${r.agent.name} · ${r.agent.role}` : "Studio";
+  const who = r?.coordinator && r.handoff && r.agent ? `${r.coordinator.name} brings in ${r.agent.name} · ${r.agent.role}` : r?.agent ? `${r.agent.name} · ${r.agent.role}` : "Studio";
   const to = r ? DEPT_MAP[r.owner_department]?.name : "";
 
   return (
@@ -242,6 +245,11 @@ function MessageView({ m, progress, projectId, showToast, onReload }: { m: ChatM
             </button>
           )}
           {made && <span className="tag ok">task created</span>}
+          {r.current_department === "studio" && r.handoff && onOpenRoom && DEPT_MAP[r.owner_department] && (
+            <button className="btn small" onClick={() => onOpenRoom(r.owner_department, r.project_id)}>
+              Open {DEPT_MAP[r.owner_department].name}
+            </button>
+          )}
         </div>
       )}
       {taskTitle !== null && (
