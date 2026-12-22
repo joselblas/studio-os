@@ -1,58 +1,64 @@
 # Studio OS
 
-A personal operating system for running an independent creative studio, as a living
-3D environment where you are the Studio Director and AI agents work across departments.
-
-Local-first desktop app. No cloud, no accounts, no telemetry. All data lives in a
-local SQLite file.
+A local-first desktop app for running a small creative studio. You are the director;
+seven rooms each have a persistent chat, projects, tasks and agents. No cloud, no
+accounts, no telemetry. All data lives in a local SQLite file.
 
 ## Launch
 
 ```bash
-cd studio-os
 npm install        # first time only
-npm run tauri dev  # development mode (hot reload)
+npm run tauri dev  # development mode
+npm run tauri build -- --debug --bundles app   # debug .app bundle
 ```
 
-Production build:
-
-```bash
-npm run tauri build   # creates a .app bundle under src-tauri/target/release/bundle/
-```
+Tests: `npm run test` (Vitest), `npx tsc --noEmit`, `cargo test --manifest-path src-tauri/Cargo.toml --lib`.
+CI runs the same three on every push and pull request.
 
 ## What is inside
 
-- **Studio** — an interactive isometric 3D studio with six departments
-  (Game Lab, Video Production, App Factory, Design Studio, Client Services,
-  Media & Social), animated agent characters, clickable rooms and agents.
-- **Projects / Tasks** — full CRUD with kanban board, agent assignment and
-  agent-run triggering.
-- **Agents** — nine agents with distinct roles, autonomy levels (L0–L3) and a
-  provider abstraction. Ships with a clearly labelled simulation provider; an
-  OpenAI-compatible live provider can be configured in Settings.
-- **Control Room** — run feed, approvals, token/cost visibility (measured vs
-  estimated is always distinguished), agent and project health.
-- **Clients / Calendar / Ideas** — the business and creative operations layer.
-- **Settings** — autonomy level, provider mode, API key, sample data management.
+- **Studio**: an isometric 3D floor, a Control Room and a Calendar. Agents show as working
+  while a run or a room chat answer is in flight.
+- **Seven rooms**: Game Lab, Video Production, App Factory, Design & Research,
+  Client Services & Business, Media & Social, AI Lab. Settings sits at the bottom of the sidebar.
+- **Room chat**: one shared router for every room. It picks the owning room, an existing agent,
+  and a local model ranked by AI Lab benchmark scores. It never invents agents or skills, never
+  uses paid or remote models unless you allow it, and cannot execute work: it proposes, and you
+  create tasks.
+- **Projects with an adapter**: Cuentacolores is read from `~/Estudio/proyectos/cocina-demo`
+  (read-only: Studio OS never writes, commits or pushes there). Its state, queue, visual
+  production, development facts and knowledge are shown with the project's own claims kept
+  separate from anything Studio OS verified.
+- **AI Lab**: model registry, benchmarks, and a Routing tab (providers, policy, measured usage,
+  routing history). Rooms use these services; nothing is configured per room.
+- **Agents and runs**: autonomy levels L0 to L3. Without a live provider a run is a clearly
+  labelled DRY RUN: no model is called, and no tokens or cost are recorded. Live runs record
+  only what the provider reports. Cost is never computed from a flat rate.
 
-Sample data is seeded on first launch and marked with a `sample` badge
-everywhere. Clear or reset it from Settings.
+A fresh install starts empty. Nothing is seeded.
 
-## Data location
+## Data and secrets
 
-`~/Library/Application Support/studio-os/studio-os.db`
+- Database: `~/Library/Application Support/studio-os/studio-os.db`. Before a schema migration the
+  app copies it to `studio-os.db.bak-before-NNNN`.
+- `STUDIO_OS_DATA_DIR` overrides the data folder (use it to test against a copy).
+- The OpenAI-compatible API key is stored in the macOS Keychain, is write-only in Settings, and
+  is never sent to the webview. A legacy plaintext key is moved to the Keychain on startup.
 
 ## Architecture
 
-- Rust core (Tauri 2): `src-tauri/src/` — `db.rs` (SQLite schema + seed),
-  `commands.rs` (Tauri command API), `agents.rs` (provider abstraction +
-  simulation engine), `models.rs` (shared types).
-- TypeScript frontend: `src/` — React views in `src/views/`, the Three.js
-  studio in `src/studio/` (`scene.ts`, `props.ts`, `departments.ts`).
-- Events: the Rust agent threads emit `agent://run-update`; the frontend
-  listens, persists terminal states via `finish_run`, and refreshes.
+- Rust core (Tauri 2) in `src-tauri/src/`: `db.rs` (schema and migration runner), `chat.rs`
+  (routing and chat), `adapters.rs` and `project_intel.rs` (read-only project scanning),
+  `agents.rs` (providers, run persistence), `lab.rs` (AI Lab), `secrets.rs` (Keychain).
+- Migrations in `src-tauri/migrations/`, applied once each in their own transaction.
+- Frontend in `src/`: views in `src/views/`, components in `src/components/`, the Three.js
+  stage in `src/studio/`, label helpers in `src/lib/honesty.ts`.
+- Events: `agent://run-update` for runs and `chat://update` for chat answers. Rust writes the
+  terminal state before emitting; the frontend only displays and refetches.
 
-See `OVERNIGHT_REPORT.md` for the build report, known limitations and next steps.
+Design notes: `docs/design/`. Architecture and handoff: `docs/architecture/`.
+
 ## Releases and updates
 
-Version 0.2.0 adds in-app updates (Settings > About) verified with a signing key. See `docs/RELEASING.md` for the signing setup, required GitHub secrets and the release steps, and `CHANGELOG.md` for what changed.
+In-app updates (Settings > About) are verified with a signing key. See `docs/RELEASING.md` and
+`CHANGELOG.md`.
