@@ -1450,7 +1450,7 @@ pub fn pending_summary(conn: &Connection, id: &str) -> String {
         let label = PHASES.iter().find(|x| p["phase"] == x.0).map(|x| x.2).unwrap_or("");
         let st = p["state"].as_str().unwrap_or("");
         if st != "approved" {
-            lines.push(format!("{label}: {}{}", STATE_WORDS.iter().find(|x| x.0 == st).map(|x| x.1).unwrap_or(st), p["note"].as_str().filter(|n| !n.is_empty()).map(|n| format!(" ({n})")).unwrap_or_default()));
+            lines.push(format!("- {label}: {}{}", STATE_WORDS.iter().find(|x| x.0 == st).map(|x| x.1).unwrap_or(st), p["note"].as_str().filter(|n| !n.is_empty()).map(|n| format!(" ({n})")).unwrap_or_default()));
         }
     }
     let qa_ok = phase_state(conn, id, "qa") == "approved";
@@ -1472,7 +1472,7 @@ pub fn pending_summary(conn: &Connection, id: &str) -> String {
             parts.push("waiting for quality control".into());
         }
         if !parts.is_empty() {
-            lines.push(format!("Piece {n}: {}", parts.join(", ")));
+            lines.push(format!("- Piece {n}: {}", parts.join(", ")));
         }
     }
     if lines.is_empty() { "Nothing is pending: every phase is approved and every publication is verified.".into() } else { lines.join("\n") }
@@ -1520,10 +1520,10 @@ pub fn handle_chat(conn: &Connection, project_id: Option<&str>, text: &str) -> O
         }
         if about_campaign && has(&["reanuda", "resume", "continúa la", "continua la", "sigue con la"]) && c["state"] == "paused" {
             let _ = conn.execute("UPDATE campaigns SET state='active', updated_at=?2 WHERE id=?1", params![id, db::now()]);
-            return reply(format!("Campaign resumed: {title}.\n{}", pending_summary(conn, &id)), Some(id));
+            return reply(format!("Campaign resumed: {title}.\n\n{}", pending_summary(conn, &id)), Some(id));
         }
-        if has(&["queda pendiente", "qué falta", "que falta", "pendiente para publicar", "what is pending", "what's pending", "what is left", "what remains"]) {
-            return reply(format!("{title}\n{}", pending_summary(conn, &id)), Some(id));
+        if (about_campaign && has(&["pendiente", "falta", "pending", "left"])) || has(&["queda pendiente", "qué falta", "que falta", "pendiente para publicar", "what is pending", "what's pending", "what is left", "what remains"]) {
+            return reply(format!("{title}\n\n{}", pending_summary(conn, &id)), Some(id));
         }
         if has(&["revisa los captions", "revisa los textos", "review the captions", "review captions", "revisar los captions"]) {
             let ps = pieces(conn, &id);
@@ -1533,7 +1533,7 @@ pub fn handle_chat(conn: &Connection, project_id: Option<&str>, text: &str) -> O
                 let have = ["instagram", "facebook"].iter().filter(|k| !p["copy"][**k].as_str().unwrap_or("").is_empty()).count();
                 lines.push(format!("Piece {}: {} caption(s), {} fact(s) to confirm", p["position"], have, un.len()));
             }
-            return reply(format!("Captions for {title}. Open Campaigns > pieces to approve each one; I do not approve them for you.\n{}", if lines.is_empty() { "There are no pieces yet.".to_string() } else { lines.join("\n") }), Some(id));
+            return reply(format!("Captions for {title}. Open Campaigns > pieces to approve each one; I do not approve them for you.\n\n{}", if lines.is_empty() { "There are no pieces yet.".to_string() } else { lines.iter().map(|l| format!("- {l}")).collect::<Vec<_>>().join("\n") }), Some(id));
         }
         if piece_from_text(text, pieces(conn, &id).len()).is_some() && has(&["cambia", "cambiar", "change", "empieza", "demasiado", "too ", "más ", "mas ", "quiero que", "i want", "acorta", "alarga", "shorter", "longer"]) {
             return match revise(conn, &id, text) {
@@ -1547,7 +1547,7 @@ pub fn handle_chat(conn: &Connection, project_id: Option<&str>, text: &str) -> O
         let wants_new = t.contains("nueva campaña") || t.contains("new campaign") || t.contains("otra campaña");
         if let Some(c) = existing.filter(|c| c["project_id"].as_str() == Some(pid) && !wants_new) {
             let id = c["id"].as_str().unwrap_or("").to_string();
-            return reply(format!("There is already an open campaign for this client: {}. I did not create a second one.\n{}\nSay \"nueva campaña\" if you really want another.", c["title"].as_str().unwrap_or(""), pending_summary(conn, &id)), Some(id));
+            return reply(format!("There is already an open campaign for this client: {}. I did not create a second one.\n\n{}\nSay \"nueva campaña\" if you really want another.", c["title"].as_str().unwrap_or(""), pending_summary(conn, &id)), Some(id));
         }
         let (id, pname) = match start_campaign(conn, pid, text, vec![]) {
             Ok(v) => v,
@@ -1949,6 +1949,7 @@ mod tests {
         assert_eq!(campaign_row(&c, &id).unwrap()["state"], "paused");
         assert!(handle_chat(&c, None, "Reanuda la campaña").unwrap().text.contains("resumed"));
         assert!(handle_chat(&c, Some("p1"), "¿Qué queda pendiente para publicar?").unwrap().text.contains("Media inventory"));
+        assert!(handle_chat(&c, Some("p1"), "Qué está pendiente de la campaña?").unwrap().text.contains("Media inventory"));
         for n in 1..=3 { add_piece(&c, &id, n, &format!("Piece {n}"), ""); }
         let rv = handle_chat(&c, Some("p1"), "Cambia el segundo vídeo, empieza demasiado lento").unwrap();
         assert!(rv.text.contains("piece 2"), "{}", rv.text);
