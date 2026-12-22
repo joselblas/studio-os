@@ -24,8 +24,9 @@ pub fn bootstrap(db: State<Db>) -> Result<Bootstrap, String> {
 
     let mut projects = vec![];
     {
+        let arch = if flt.is_empty() { "WHERE archived_at IS NULL " } else { "AND archived_at IS NULL " };
         let mut stmt = conn
-            .prepare(&format!("SELECT id, name, department, status, client_id, description, priority, color, created_at, updated_at, is_sample FROM projects {flt}ORDER BY created_at"))
+            .prepare(&format!("SELECT id, name, department, status, client_id, description, priority, color, created_at, updated_at, is_sample, adapter_kind, workspace_path FROM projects {flt}{arch}ORDER BY created_at"))
             .map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map([], |r| {
@@ -41,6 +42,8 @@ pub fn bootstrap(db: State<Db>) -> Result<Bootstrap, String> {
                     created_at: r.get(8)?,
                     updated_at: r.get(9)?,
                     is_sample: r.get::<_, i64>(10)? == 1,
+                    adapter_kind: r.get(11)?,
+                    workspace_path: r.get(12)?,
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -259,6 +262,8 @@ pub fn create_project(
         created_at: t.clone(),
         updated_at: t,
         is_sample: false,
+        adapter_kind: "none".into(),
+        workspace_path: None,
     })
 }
 

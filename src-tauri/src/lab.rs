@@ -574,7 +574,15 @@ pub fn apply_event(t: &mut Trace, ev: &Value, started: Instant) -> Option<String
 
 /// Provider config handed to OpenCode for Rayito. Context limit declared so the trace records it.
 fn opencode_config(model_ref: &str, rayito_base: &str) -> String {
+    opencode_config_with(model_ref, rayito_base, None)
+}
+
+/// `perm` replaces the permission block (the chat uses it to deny edit, bash and web access).
+fn opencode_config_with(model_ref: &str, rayito_base: &str, perm: Option<Value>) -> String {
     let mut cfg = json!({"permission": {"external_directory": "deny"}, "autoupdate": false});
+    if let Some(p) = perm {
+        cfg["permission"] = p;
+    }
     if let Some(m) = model_ref.strip_prefix("rayito/") {
         cfg["provider"] = json!({"rayito": {"npm": "@ai-sdk/openai-compatible", "name": "Rayito (Ollama)", "options": {"baseURL": format!("{rayito_base}/v1")},
             "models": {m: {"name": m, "tool_call": true, "limit": {"context": 32768, "output": 4096}}}}});
@@ -583,13 +591,18 @@ fn opencode_config(model_ref: &str, rayito_base: &str) -> String {
 }
 
 pub fn exec_opencode(model_ref: &str, rayito_base: &str, prompt: &str, dir: &Path, timeout_s: u64, ctl: Arc<RunCtl>, on_event: &dyn Fn(&Trace, &str)) -> Trace {
+    exec_opencode_with(model_ref, rayito_base, prompt, dir, timeout_s, ctl, on_event, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn exec_opencode_with(model_ref: &str, rayito_base: &str, prompt: &str, dir: &Path, timeout_s: u64, ctl: Arc<RunCtl>, on_event: &dyn Fn(&Trace, &str), perm: Option<Value>) -> Trace {
     let mut t = Trace::default();
     let started = Instant::now();
     let child = Command::new("opencode")
         .args(["run", "--standalone", "-m", model_ref, "--format", "json", "--auto", "--archived", "--title", "studio-os-lab"])
         .arg(prompt)
         .current_dir(dir)
-        .env("OPENCODE_CONFIG_CONTENT", opencode_config(model_ref, rayito_base))
+        .env("OPENCODE_CONFIG_CONTENT", opencode_config_with(model_ref, rayito_base, perm))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

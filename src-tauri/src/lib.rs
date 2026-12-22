@@ -1,10 +1,13 @@
+mod adapters;
 mod agents;
+mod chat;
 mod commands;
 mod db;
 mod lab;
 mod lab_commands;
 mod lab_scenarios;
 mod models;
+mod project_intel;
 mod settings_commands;
 mod workspace;
 mod workspace_contract;
@@ -23,6 +26,23 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .manage(Db(std::sync::Mutex::new(conn)))
         .manage(lab::LabState::default())
+        .setup(|app| {
+            use tauri::Manager;
+            // Register the canonical Cuentacolores repo (read-only) and refresh its snapshot in the background.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                let db = handle.state::<Db>();
+                let pid = {
+                    let conn = db.0.lock().unwrap();
+                    chat::recover_pending(&conn);
+                    project_intel::ensure_cuentacolores(&conn)
+                };
+                if let Some(pid) = pid {
+                    let _ = project_intel::scan_project_inner(&db, &pid);
+                }
+            });
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             commands::bootstrap,
             commands::create_project,
@@ -57,6 +77,13 @@ pub fn run() {
             lab_commands::lab_run,
             lab_commands::lab_cancel,
             lab_commands::lab_review,
+            project_intel::scan_project,
+            project_intel::get_project_intel,
+            chat::chat_thread,
+            chat::chat_route_preview,
+            chat::chat_models,
+            chat::chat_send,
+            chat::chat_make_task,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Studio OS");
@@ -64,6 +91,10 @@ pub fn run() {
 
 fn dirs_next() -> std::path::PathBuf {
     // Local-first: keep everything under the user's Application Support folder.
+    // STUDIO_OS_DATA_DIR lets tests and previews run against a copy without touching the live data.
+    if let Some(dir) = std::env::var_os("STUDIO_OS_DATA_DIR") {
+        return std::path::PathBuf::from(dir);
+    }
     let base = std::env::var_os("HOME")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| std::path::PathBuf::from("."));

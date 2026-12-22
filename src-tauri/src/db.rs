@@ -24,7 +24,49 @@ pub fn init(app_dir: &std::path::Path) -> Connection {
     seed(&conn);
     crate::lab::migrate(&conn);
     crate::lab::ensure_project(&conn);
+    run_migrations(&conn, &db_path).expect("database migration failed; your data was not changed");
     conn
+}
+
+/// Ordered, numbered migrations applied once each. The inline `migrate()` and `lab::migrate()`
+/// remain the idempotent version-0 baseline and always run first.
+const MIGRATIONS: &[(i64, &str, &str)] = &[
+    (1, "production_core", include_str!("../migrations/0001_production_core.sql")),
+    (2, "chat", include_str!("../migrations/0002_chat.sql")),
+];
+
+pub fn run_migrations(conn: &Connection, db_path: &std::path::Path) -> Result<(), String> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL);",
+    )
+    .map_err(|e| e.to_string())?;
+    let applied: i64 = conn
+        .query_row("SELECT IFNULL(MAX(version), 0) FROM schema_migrations", [], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    let pending: Vec<_> = MIGRATIONS.iter().filter(|m| m.0 > applied).collect();
+    if pending.is_empty() {
+        return Ok(());
+    }
+    // Back up the database file before touching it. Abort if the backup cannot be made.
+    if db_path.exists() {
+        let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+        let name = format!("studio-os.db.bak-before-{:04}", pending[0].0);
+        let backup = db_path.with_file_name(name);
+        if !backup.exists() {
+            std::fs::copy(db_path, &backup).map_err(|e| format!("cannot back up database to {}: {e}", backup.display()))?;
+        }
+    }
+    for (version, name, sql) in pending {
+        let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+        tx.execute_batch(sql).map_err(|e| format!("migration {version:04}_{name} failed: {e}"))?;
+        tx.execute(
+            "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?1, ?2, ?3)",
+            params![version, name, now()],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 fn migrate(conn: &Connection) {

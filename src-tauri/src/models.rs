@@ -13,6 +13,11 @@ pub struct Project {
     pub created_at: String,
     pub updated_at: String,
     pub is_sample: bool,
+    /// 'none' unless a read-only workspace adapter is linked (e.g. 'cuentacolores').
+    #[serde(default)]
+    pub adapter_kind: String,
+    #[serde(default)]
+    pub workspace_path: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
