@@ -159,7 +159,7 @@ export function RoomChat({ department, projectId, projectName, suggestions, show
           <span className="chat-hint">
             {models && models.eligible.length === 0
               ? "No eligible model yet: run discovery and a benchmark in AI Lab."
-              : "Auto stays on local models. Free models only. Chat proposes; it never runs work."}
+              : "Auto stays on local models, free only, for chat answers. A clear work request (\"continue with Cuentacolores\") starts a recorded task in this room; its model is chosen separately and shown in the plan."}
           </span>
         </div>
       </div>
