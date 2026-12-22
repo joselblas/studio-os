@@ -16,9 +16,9 @@ const STATUS_FLOW: Record<string, string> = {
 };
 
 const STATUS_COLOR: Record<string, string> = {
-  spark: "#f5a83c",
-  exploring: "#60a5fa",
-  parked: "#9a95a8",
+  spark: "var(--st-warn)",
+  exploring: "var(--st-plan)",
+  parked: "var(--st-idle)",
 };
 
 export function IdeasView({ data, onReload, showToast }: Props) {
@@ -43,7 +43,7 @@ export function IdeasView({ data, onReload, showToast }: Props) {
 
       {data.ideas.length === 0 ? (
         <div className="empty-state">
-          <div className="big">💡</div>
+          <div className="big"><Icon name="ideas" size={28} /></div>
           <div>The idea wall is empty. Capture the first spark.</div>
         </div>
       ) : (

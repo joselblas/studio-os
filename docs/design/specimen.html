@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Studio OS design system specimen</title>
+<link rel="stylesheet" href="../../src/styles.css">
+<style>
+  html, body { overflow: auto; height: auto; }
+  .sp { max-width: 1040px; margin: 0 auto; padding: 40px 32px 80px; }
+  .sp section { margin-top: 44px; }
+  .sp h2 { font-size: var(--t-h2); padding-bottom: 6px; border-bottom: 1px solid var(--ink-1); margin-bottom: 16px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .sw { width: 112px; }
+  .sw i { display: block; height: 52px; border-radius: var(--r-2); box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
+  .sw b { display: block; font-size: var(--t-small); margin-top: 5px; }
+  .sw span { font-family: var(--font-data); font-size: var(--t-micro); color: var(--ink-3); }
+  .type > div { padding: 8px 0; border-bottom: 1px solid var(--rule); display: flex; gap: 20px; align-items: baseline; }
+  .type small { width: 150px; flex-shrink: 0; font-family: var(--font-data); font-size: var(--t-micro); color: var(--ink-3); }
+  .states .btn { min-width: 96px; }
+  .states .hover { background: var(--paper-2); border-color: var(--ink-3); }
+  .states .press { background: var(--paper-3); }
+  .states .focus { box-shadow: var(--focus-ring); }
+  .states .primary.hover { background: #38342d; }
+  .states .primary.press { background: #000; }
+  .col { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+</style>
+</head>
+<body>
+<div class="sp">
+  <div class="view-header">
+    <div>
+      <div class="view-title">Paper &amp; Ink</div>
+      <div class="view-subtitle">Studio OS design system v1. This page renders the live <code>src/styles.css</code>.</div>
+    </div>
+  </div>
+
+  <section>
+    <h2>Colour</h2>
+    <div class="eyebrow" style="margin-bottom:8px">Paper</div>
+    <div class="row">
+      <div class="sw"><i style="background:var(--paper-0)"></i><b>paper-0</b><span>#FCFAF5 raised</span></div>
+      <div class="sw"><i style="background:var(--paper-1)"></i><b>paper-1</b><span>#F6F3EA canvas</span></div>
+      <div class="sw"><i style="background:var(--paper-2)"></i><b>paper-2</b><span>#EEEADC recessed</span></div>
+      <div class="sw"><i style="background:var(--paper-3)"></i><b>paper-3</b><span>#E3DDCB pressed</span></div>
+      <div class="sw"><i style="background:var(--rule)"></i><b>rule</b><span>#DDD7C6</span></div>
+      <div class="sw"><i style="background:var(--rule-strong)"></i><b>rule-strong</b><span>#C3BCA8</span></div>
+    </div>
+    <div class="eyebrow" style="margin:18px 0 8px">Ink</div>
+    <div class="row">
+      <div class="sw"><i style="background:var(--ink-1)"></i><b>ink-1</b><span>#1C1A17 text</span></div>
+      <div class="sw"><i style="background:var(--ink-2)"></i><b>ink-2</b><span>#4A463F secondary</span></div>
+      <div class="sw"><i style="background:var(--ink-3)"></i><b>ink-3</b><span>#6B665A labels</span></div>
+      <div class="sw"><i style="background:var(--ink-4)"></i><b>ink-4</b><span>#A39D8D disabled</span></div>
+    </div>
+    <div class="eyebrow" style="margin:18px 0 8px">Meaning</div>
+    <div class="row">
+      <div class="sw"><i style="background:var(--signal)"></i><b>signal</b><span>needs you</span></div>
+      <div class="sw"><i style="background:var(--st-plan)"></i><b>plan</b><span>planning, simulated</span></div>
+      <div class="sw"><i style="background:var(--st-ok)"></i><b>ok</b><span>active, live, passed</span></div>
+      <div class="sw"><i style="background:var(--st-warn)"></i><b>warn</b><span>review, estimated</span></div>
+      <div class="sw"><i style="background:var(--st-bad)"></i><b>bad</b><span>failed, destructive</span></div>
+      <div class="sw"><i style="background:var(--st-idle)"></i><b>idle</b><span>done, parked</span></div>
+    </div>
+    <div class="eyebrow" style="margin:18px 0 8px">Departments</div>
+    <div class="row">
+      <div class="sw"><i style="background:var(--dept-game)"></i><b>Game Lab</b></div>
+      <div class="sw"><i style="background:var(--dept-video)"></i><b>Video</b></div>
+      <div class="sw"><i style="background:var(--dept-app)"></i><b>App Factory</b></div>
+      <div class="sw"><i style="background:var(--dept-design)"></i><b>Design</b></div>
+      <div class="sw"><i style="background:var(--dept-clients)"></i><b>Clients</b></div>
+      <div class="sw"><i style="background:var(--dept-media)"></i><b>Media</b></div>
+      <div class="sw"><i style="background:var(--dept-ai)"></i><b>AI Lab</b></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Type</h2>
+    <div class="type">
+      <div><small>display / 28 / 600</small><span style="font-family:var(--font-display);font-size:28px;font-weight:600;letter-spacing:-.02em">Cerro Verde brand system</span></div>
+      <div><small>h2 / 20 / 600</small><span style="font-family:var(--font-display);font-size:20px;font-weight:600">Awaiting your approval</span></div>
+      <div><small>h3 / 16 / 600</small><span style="font-family:var(--font-display);font-size:16px;font-weight:600">Run feed</span></div>
+      <div><small>lead / 14 / 600</small><span style="font-size:14px;font-weight:600">Olive &amp; Salt seasonal campaign</span></div>
+      <div><small>body / 13 / 400</small><span>Breaks projects into tasks, assigns agents, tracks deadlines.</span></div>
+      <div><small>meta / 12 / 400</small><span style="font-size:12px;color:var(--ink-2)">Updated 14 minutes ago</span></div>
+      <div><small>eyebrow / 10.5 / 600</small><span class="eyebrow">Open tasks</span></div>
+      <div><small>data / mono 12</small><span style="font-family:var(--font-data);font-size:12px">1,284 in / 3,902 out / $0.0412 est.</span></div>
+    </div>
+  </section>
+
+  <section class="states">
+    <h2>Buttons and states</h2>
+    <div class="row" style="margin-bottom:12px">
+      <button class="btn">Default</button>
+      <button class="btn hover">Hover</button>
+      <button class="btn press">Pressed</button>
+      <button class="btn focus">Focus</button>
+      <button class="btn" disabled>Disabled</button>
+      <button class="btn loading">Loading</button>
+    </div>
+    <div class="row" style="margin-bottom:12px">
+      <button class="btn primary">Primary</button>
+      <button class="btn primary hover">Hover</button>
+      <button class="btn primary press">Pressed</button>
+      <button class="btn primary focus">Focus</button>
+      <button class="btn primary" disabled>Disabled</button>
+    </div>
+    <div class="row">
+      <button class="btn signal">Approve</button>
+      <button class="btn danger">Delete</button>
+      <button class="btn ghost">Ghost</button>
+      <button class="btn small">Small</button>
+      <div class="segmented"><button class="active">Live</button><button>Simulation</button></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Forms</h2>
+    <div class="col">
+      <div>
+        <div class="field"><label>Name</label><input placeholder="Project name"></div>
+        <div class="field"><label>Department</label><select><option>Design Studio</option></select></div>
+        <div class="field"><label>Disabled</label><input disabled value="Locked"></div>
+      </div>
+      <div>
+        <div class="field"><label>Description</label><textarea placeholder="What is this project about?"></textarea></div>
+        <div class="field"><label>Focused</label><input autofocus value="Focus ring in signal"></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Status marks</h2>
+    <div class="row">
+      <span class="badge" style="color:var(--st-plan)"><span class="dot"></span> planning</span>
+      <span class="badge" style="color:var(--st-ok)"><span class="dot"></span> active</span>
+      <span class="badge" style="color:var(--st-warn)"><span class="dot"></span> review</span>
+      <span class="badge" style="color:var(--st-idle)"><span class="dot"></span> done</span>
+      <span class="badge" style="color:var(--st-bad)"><span class="dot"></span> failed</span>
+      <span class="badge" style="color:var(--signal)"><span class="dot"></span> awaiting approval</span>
+      <span class="badge sample">sample</span>
+      <span class="badge live">live</span>
+      <span class="badge sim">simulated</span>
+    </div>
+  </section>
+
+  <section>
+    <h2>Lists, stats, cards</h2>
+    <div class="stats-row">
+      <div class="stat-card"><div class="label">Active projects</div><div class="value">4</div><div class="hint">of 6</div></div>
+      <div class="stat-card"><div class="label">Agents working</div><div class="value" style="color:var(--st-ok)">2</div></div>
+      <div class="stat-card"><div class="label">Awaiting you</div><div class="value" style="color:var(--signal)">1</div></div>
+      <div class="stat-card"><div class="label">Est. cost</div><div class="value">$0.41</div><div class="hint">estimated, not measured</div></div>
+    </div>
+    <div class="col">
+      <div>
+        <div class="list-row"><span class="agent-avatar" style="background:var(--dept-clients)">L</span><div class="grow"><div class="name">Lumen Games</div><div class="sub">2 projects</div></div></div>
+        <div class="list-row selected"><span class="agent-avatar" style="background:var(--dept-design)">C</span><div class="grow"><div class="name">Cerro Verde</div><div class="sub">Selected row: raised, signal edge</div></div></div>
+        <div class="list-row"><span class="agent-avatar" style="background:var(--dept-media)">O</span><div class="grow"><div class="name">Olive &amp; Salt</div><div class="sub">1 project</div></div></div>
+      </div>
+      <div class="card interactive" style="border-top:3px solid var(--dept-design)">
+        <div style="font-weight:700;font-size:14.5px">Cerro Verde brand system</div>
+        <div style="color:var(--ink-2);font-size:12px;margin-top:6px">Full rebrand: logo, packaging direction, brand book.</div>
+        <div class="row" style="margin-top:10px"><span class="badge" style="color:var(--st-warn)"><span class="dot"></span> review</span><span class="badge">Design Studio</span></div>
+        <div class="progress-bar"><div class="fill" style="width:60%;animation:none;background:var(--dept-design)"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Empty, toast, table</h2>
+    <div class="col">
+      <div class="empty-state"><div class="big"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6Z"/></svg></div><div>No projects match these filters.</div><button class="btn small">Clear filters</button></div>
+      <div>
+        <div class="toast" style="position:static;transform:none;display:inline-block;margin-bottom:12px">Agent run completed</div><br>
+        <div class="toast error" style="position:static;transform:none;display:inline-block">Agent run failed: provider unreachable</div>
+      </div>
+    </div>
+    <table class="lab-table" style="margin-top:20px">
+      <thead><tr><th>Model</th><th>Provider</th><th>Tokens</th><th>Cost</th></tr></thead>
+      <tbody>
+        <tr><td>claude-sonnet-5-5</td><td>Anthropic</td><td style="font-family:var(--font-data)">12,480</td><td><span class="badge" style="color:var(--st-ok)"><span class="dot"></span> measured</span></td></tr>
+        <tr class="lab-run sel"><td>local-llama</td><td>Ollama</td><td style="font-family:var(--font-data)">3,902</td><td><span class="badge" style="color:var(--st-warn)"><span class="dot"></span> estimated</span></td></tr>
+      </tbody>
+    </table>
+  </section>
+</div>
+</body>
+</html>

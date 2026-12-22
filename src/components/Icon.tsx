@@ -24,6 +24,9 @@ const PATHS: Record<string, string> = {
   settings:
     "M12 8.5A3.5 3.5 0 1 0 12 15.5 3.5 3.5 0 0 0 12 8.5Zm8-1.1-1.6-.5a6.6 6.6 0 0 0-.6-1.4l.8-1.5-1.6-1.6-1.5.8a6.6 6.6 0 0 0-1.4-.6L13.5 1h-3l-.6 1.6a6.6 6.6 0 0 0-1.4.6l-1.5-.8L5.4 4l.8 1.5a6.6 6.6 0 0 0-.6 1.4L4 7.5v3l1.6.5c.15.5.35 1 .6 1.4L5.4 14l1.6 1.6 1.5-.8c.44.26.91.46 1.4.6l.6 1.6h3l.6-1.6c.5-.14.97-.34 1.4-.6l1.5.8L18.6 14l-.8-1.5c.25-.44.45-.91.6-1.4l1.6-.6v-3Z",
   lab: "M9 3h6M10 3v6.2L4.6 18.4A2 2 0 0 0 6.3 21.5h11.4a2 2 0 0 0 1.7-3.1L14 9.2V3M7.5 15h9",
+  alert: "M12 4 2.5 20h19L12 4Zm0 6v4.5m0 2.5v.01",
+  user: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0",
+  inbox: "M4 13h4l1.5 3h5L16 13h4M4 13l2-8h12l2 8v6H4v-6Z",
   close: "M6 6l12 12M18 6 6 18",
   plus: "M12 5v14M5 12h14",
   play: "M7 5.5v13l11-6.5-11-6.5Z",
@@ -43,7 +46,7 @@ const PATHS: Record<string, string> = {
 
 export function Icon({ name, className, size = 18 }: IconProps) {
   const d = PATHS[name] ?? PATHS.studio;
-  const filled = ["studio", "projects", "agents", "play"].includes(name);
+  const filled = name === "play";
   return (
     <svg
       className={className}
@@ -52,7 +55,7 @@ export function Icon({ name, className, size = 18 }: IconProps) {
       viewBox="0 0 24 24"
       fill={filled ? "currentColor" : "none"}
       stroke={filled ? "none" : "currentColor"}
-      strokeWidth={filled ? 0 : 1.8}
+      strokeWidth={filled ? 0 : 1.5}
       strokeLinecap="round"
       strokeLinejoin="round"
     >

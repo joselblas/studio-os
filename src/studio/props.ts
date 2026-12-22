@@ -93,14 +93,14 @@ export function matte(color: string, opts: Partial<THREE.MeshStandardMaterialPar
 
 export function makeDesk(color: string): THREE.Group {
   const g = new THREE.Group();
-  const top = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.09, 0.95), matte("#3a3644"));
+  const top = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.09, 0.95), matte("#3d382e"));
   top.position.y = 0.78;
   top.castShadow = true;
   top.receiveShadow = true;
   g.add(top);
   // panel legs
   const legGeo = new THREE.BoxGeometry(0.07, 0.78, 0.85);
-  const legMat = matte("#2b2833");
+  const legMat = matte("#2c2820");
   const l1 = new THREE.Mesh(legGeo, legMat);
   l1.position.set(-0.85, 0.39, 0);
   const l2 = new THREE.Mesh(legGeo, legMat);
@@ -119,11 +119,11 @@ export function makeDesk(color: string): THREE.Group {
 
 export function makeMonitor(color: string): THREE.Group {
   const g = new THREE.Group();
-  const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.06, 0.22, 8), matte("#22202a"));
+  const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.06, 0.22, 8), matte("#26231b"));
   stand.position.y = 0.11;
-  const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.03, 12), matte("#22202a"));
+  const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.03, 12), matte("#26231b"));
   foot.position.y = 0.015;
-  const frame = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.6, 0.05), matte("#191722"));
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.6, 0.05), matte("#1d1a14"));
   frame.position.y = 0.55;
   frame.castShadow = true;
   const screenMat = new THREE.MeshStandardMaterial({
@@ -149,9 +149,9 @@ export function makeChair(color: string): THREE.Group {
   const back = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.55, 0.07), matte(color));
   back.position.set(0, 0.75, -0.22);
   back.castShadow = true;
-  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.42, 8), matte("#22202a"));
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.42, 8), matte("#26231b"));
   post.position.y = 0.22;
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.25, 0.04, 12), matte("#22202a"));
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.25, 0.04, 12), matte("#26231b"));
   base.position.y = 0.02;
   g.add(seat, back, post, base);
   return g;
@@ -234,7 +234,7 @@ export function makeDeptProps(deptId: string, color: string): THREE.Group {
     case "game": {
       // arcade cabinet
       const cab = new THREE.Group();
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.7, 0.6), matte("#241f33"));
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.7, 0.6), matte("#2a251b"));
       body.position.y = 0.85;
       body.castShadow = true;
       const screen = new THREE.Mesh(
@@ -242,7 +242,7 @@ export function makeDeptProps(deptId: string, color: string): THREE.Group {
         new THREE.MeshStandardMaterial({ color: "#000", emissive: color, emissiveIntensity: 1.1 })
       );
       screen.position.set(0, 1.25, 0.31);
-      const panel = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.1, 0.3), matte("#332b47"));
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.1, 0.3), matte("#3b3426"));
       panel.position.set(0, 0.95, 0.35);
       panel.rotation.x = -0.4;
       cab.add(body, screen, panel);
@@ -267,17 +267,17 @@ export function makeDeptProps(deptId: string, color: string): THREE.Group {
       const trip = new THREE.Group();
       const legGeo = new THREE.CylinderGeometry(0.025, 0.025, 1.3, 6);
       for (let i = 0; i < 3; i++) {
-        const leg = new THREE.Mesh(legGeo, matte("#22202a"));
+        const leg = new THREE.Mesh(legGeo, matte("#26231b"));
         const a = (i / 3) * Math.PI * 2;
         leg.position.set(Math.cos(a) * 0.25, 0.62, Math.sin(a) * 0.25);
         leg.rotation.z = Math.cos(a) * 0.22;
         leg.rotation.x = -Math.sin(a) * 0.22;
         trip.add(leg);
       }
-      const cam = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.28, 0.5), matte("#191722"));
+      const cam = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.28, 0.5), matte("#1d1a14"));
       cam.position.y = 1.4;
       cam.castShadow = true;
-      const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.2, 12), matte("#0d0c12"));
+      const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.2, 12), matte("#100e0a"));
       lens.rotation.x = Math.PI / 2;
       lens.position.set(0, 1.4, 0.32);
       const rec = new THREE.Mesh(
@@ -292,7 +292,7 @@ export function makeDeptProps(deptId: string, color: string): THREE.Group {
       g.add(trip);
       // light panel
       const lightPanel = new THREE.Group();
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.8, 8), matte("#22202a"));
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.8, 8), matte("#26231b"));
       pole.position.y = 0.9;
       const panel = new THREE.Mesh(
         new THREE.BoxGeometry(0.8, 0.6, 0.06),
@@ -308,7 +308,7 @@ export function makeDeptProps(deptId: string, color: string): THREE.Group {
     case "app": {
       // server rack with blinking LEDs
       const rack = new THREE.Group();
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.9, 2.1, 0.7), matte("#1d2530"));
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.9, 2.1, 0.7), matte("#26241c"));
       body.position.y = 1.05;
       body.castShadow = true;
       rack.add(body);
@@ -347,14 +347,14 @@ export function makeDeptProps(deptId: string, color: string): THREE.Group {
     case "design": {
       // drafting table
       const table = new THREE.Group();
-      const top = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.06, 0.9), matte("#4a4456"));
+      const top = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.06, 0.9), matte("#4b4435"));
       top.position.y = 0.95;
       top.rotation.x = -0.28;
       top.castShadow = true;
       const legGeo = new THREE.CylinderGeometry(0.035, 0.035, 0.95, 8);
-      const l1 = new THREE.Mesh(legGeo, matte("#2b2833"));
+      const l1 = new THREE.Mesh(legGeo, matte("#2c2820"));
       l1.position.set(-0.6, 0.47, 0.2);
-      const l2 = new THREE.Mesh(legGeo, matte("#2b2833"));
+      const l2 = new THREE.Mesh(legGeo, matte("#2c2820"));
       l2.position.set(0.6, 0.47, 0.2);
       const canvasPlane = new THREE.Mesh(
         new THREE.PlaneGeometry(1.1, 0.7),
@@ -397,7 +397,7 @@ export function makeDeptProps(deptId: string, color: string): THREE.Group {
       sofa.position.set(0, 0, 2.6);
       g.add(sofa);
       // coffee table
-      const ct = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.4, 0.32, 16), matte("#3a3644"));
+      const ct = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.4, 0.32, 16), matte("#3d382e"));
       ct.position.set(0, 0.16, 1.2);
       ct.castShadow = true;
       g.add(ct);
@@ -415,7 +415,7 @@ export function makeDeptProps(deptId: string, color: string): THREE.Group {
     case "media": {
       // ring light
       const ring = new THREE.Group();
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.6, 8), matte("#22202a"));
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.6, 8), matte("#26231b"));
       pole.position.y = 0.8;
       const torus = new THREE.Mesh(
         new THREE.TorusGeometry(0.35, 0.05, 10, 32),
@@ -435,7 +435,7 @@ export function makeDeptProps(deptId: string, color: string): THREE.Group {
         new THREE.MeshStandardMaterial({ color: "#000", emissive: color, emissiveIntensity: 0.9 })
       );
       pScreen.position.set(0, 1.05, 0.017);
-      const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.9, 6), matte("#22202a"));
+      const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.9, 6), matte("#26231b"));
       stick.position.y = 0.45;
       phone.add(pBody, pScreen, stick);
       phone.position.set(2.9, 0, 2.5);

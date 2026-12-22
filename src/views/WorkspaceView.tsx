@@ -27,15 +27,15 @@ const STATUS_LABEL: Record<TaskStatus, string> = {
 
 const STATUS_COLOR: Record<TaskStatus, string> = {
   backlog: "var(--text-dim)",
-  assigned: "#3b82f6",
-  running: "#f59e0b",
-  waiting_input: "#8b5cf6",
-  awaiting_approval: "#ef4444",
-  review: "#06b6d4",
-  done: "#10b981",
-  failed: "#ef4444",
-  interrupted: "#6b7280",
-  resumable: "#f59e0b",
+  assigned: "var(--st-plan)",
+  running: "var(--st-ok)",
+  waiting_input: "var(--st-warn)",
+  awaiting_approval: "var(--signal)",
+  review: "var(--st-warn)",
+  done: "var(--st-idle)",
+  failed: "var(--st-bad)",
+  interrupted: "var(--st-idle)",
+  resumable: "var(--st-warn)",
 };
 
 function formatTimestamp(ts: string): string {
@@ -61,7 +61,7 @@ function TimelineItem({ event }: { event: TimelineEvent }) {
     <div
       style={{
         padding: "8px 12px",
-        borderLeft: `3px solid ${isError ? "#ef4444" : isWarning ? "#f59e0b" : "var(--border)"}`,
+        borderLeft: `3px solid ${isError ? "var(--st-bad)" : isWarning ? "var(--st-warn)" : "var(--border)"}`,
         marginBottom: 4,
         background: expanded ? "var(--bg-hover)" : "transparent",
         cursor: event.details ? "pointer" : "default",
@@ -419,14 +419,14 @@ export function WorkspaceView({ onNavigate }: Props) {
                   <div
                     style={{
                       padding: 8,
-                      background: "#fef2f2",
-                      border: "1px solid #fecaca",
+                      background: "var(--signal-wash)",
+                      border: "1px solid var(--signal)",
                       borderRadius: 6,
                       marginBottom: 8,
                     }}
                   >
-                    <div style={{ fontSize: 12, fontWeight: 600, color: "#dc2626" }}>
-                      ⚠ {pendingApprovals.length} approval(s) pending
+                    <div style={{ fontSize: 12, fontWeight: 600, color: "var(--signal-strong)" }}>
+                      {pendingApprovals.length} approval(s) pending
                     </div>
                   </div>
                 )}

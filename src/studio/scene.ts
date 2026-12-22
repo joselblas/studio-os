@@ -59,8 +59,8 @@ export function createStudioScene(
   container.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color("#0d0c12");
-  scene.fog = new THREE.FogExp2("#0d0c12", 0.016);
+  scene.background = new THREE.Color("#17150f");
+  scene.fog = new THREE.FogExp2("#17150f", 0.016);
 
   // ---------- camera ----------
   const frustum = 15;
@@ -88,7 +88,7 @@ export function createStudioScene(
   controls.target.set(0, 0, 0);
 
   // ---------- lights ----------
-  const hemi = new THREE.HemisphereLight(0x9a93c2, 0x2a2118, 0.55);
+  const hemi = new THREE.HemisphereLight(0xb9ad94, 0x2a2418, 0.55);
   scene.add(hemi);
 
   const key = new THREE.DirectionalLight(0xffe9cf, 1.5);
@@ -103,21 +103,21 @@ export function createStudioScene(
   key.shadow.bias = -0.0004;
   scene.add(key);
 
-  const fill = new THREE.DirectionalLight(0x6f7dbf, 0.35);
+  const fill = new THREE.DirectionalLight(0x8f9bb0, 0.3);
   fill.position.set(-12, 10, -14);
   scene.add(fill);
 
   // ---------- ground platform ----------
   const platform = new THREE.Mesh(
     new THREE.BoxGeometry(34, 0.5, 34),
-    matte("#17161f", { roughness: 0.95 })
+    matte("#201d16", { roughness: 0.95 })
   );
   platform.position.set(0, -0.25, 5);
   platform.receiveShadow = true;
   scene.add(platform);
 
   // subtle grid lines on the platform
-  const grid = new THREE.GridHelper(34, 34, 0x2a2836, 0x211f2b);
+  const grid = new THREE.GridHelper(34, 34, 0x39342a, 0x2c281f);
   grid.position.set(0, 0.011, 5);
   (grid.material as THREE.Material).transparent = true;
   (grid.material as THREE.Material).opacity = 0.35;
@@ -134,7 +134,7 @@ export function createStudioScene(
     room.position.set(dept.x, 0, dept.z);
 
     // floor tile
-    const floor = new THREE.Mesh(new THREE.BoxGeometry(8, 0.12, 8), matte("#211f2b"));
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(8, 0.12, 8), matte("#2a261d"));
     floor.position.y = 0.06;
     floor.receiveShadow = true;
     floor.userData.deptId = dept.id;
@@ -158,7 +158,7 @@ export function createStudioScene(
     interactive.push(inlay);
 
     // walls: back (-z) and one side depending on column
-    const wallMat = matte("#2b2937");
+    const wallMat = matte("#383329");
     const backWall = new THREE.Mesh(new THREE.BoxGeometry(8, 2.5, 0.22), wallMat);
     backWall.position.set(0, 1.25, -3.9);
     backWall.castShadow = true;

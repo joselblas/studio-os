@@ -104,8 +104,8 @@ export function StudioView(props: Props) {
             <b>{runningCount}</b> agents working
           </div>
           {pendingApprovals > 0 && (
-            <div className="stat-chip" style={{ borderColor: "rgba(245,168,60,0.5)" }}>
-              <b style={{ color: "var(--accent)" }}>{pendingApprovals}</b> awaiting approval
+            <div className="stat-chip attn">
+              <b style={{ color: "var(--signal-strong)" }}>{pendingApprovals}</b> awaiting approval
             </div>
           )}
         </div>

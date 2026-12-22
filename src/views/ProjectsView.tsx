@@ -11,11 +11,11 @@ interface Props {
 }
 
 const STATUS_COLOR: Record<string, string> = {
-  planning: "#60a5fa",
-  active: "#34d399",
-  review: "#f5a83c",
-  done: "#9a95a8",
-  paused: "#f87171",
+  planning: "var(--st-plan)",
+  active: "var(--st-ok)",
+  review: "var(--st-warn)",
+  done: "var(--st-idle)",
+  paused: "var(--st-bad)",
 };
 
 export function ProjectsView({ data, onReload, showToast }: Props) {
@@ -69,7 +69,7 @@ export function ProjectsView({ data, onReload, showToast }: Props) {
 
       {projects.length === 0 ? (
         <div className="empty-state">
-          <div className="big">🗂️</div>
+          <div className="big"><Icon name="projects" size={28} /></div>
           <div>No projects match these filters.</div>
           <button className="btn small" onClick={() => { setFilterDept("all"); setFilterStatus("all"); }}>
             Clear filters
@@ -86,7 +86,7 @@ export function ProjectsView({ data, onReload, showToast }: Props) {
               <div
                 className="card"
                 key={p.id}
-                style={{ cursor: "pointer", borderTop: `3px solid ${dept?.color ?? "#666"}` }}
+                style={{ cursor: "pointer", borderTop: `3px solid ${dept?.color ?? "var(--ink-4)"}` }}
                 onClick={() => setEditing(p)}
               >
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "flex-start" }}>

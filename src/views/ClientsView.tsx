@@ -33,7 +33,7 @@ export function ClientsView({ data, onReload, showToast }: Props) {
         <div>
           {data.clients.length === 0 && (
             <div className="empty-state">
-              <div className="big">🤝</div>
+              <div className="big"><Icon name="clients" size={28} /></div>
               <div>No clients yet.</div>
             </div>
           )}
@@ -44,7 +44,7 @@ export function ClientsView({ data, onReload, showToast }: Props) {
               style={client?.id === c.id ? { borderColor: "var(--accent)" } : undefined}
               onClick={() => setSelected(c.id)}
             >
-              <span className="agent-avatar" style={{ background: "#3a3644", color: "var(--text)" }}>
+              <span className="agent-avatar" style={{ background: "var(--paper-3)", color: "var(--ink-1)" }}>
                 {c.name.slice(0, 1)}
               </span>
               <div className="grow">
@@ -94,7 +94,7 @@ export function ClientsView({ data, onReload, showToast }: Props) {
           </div>
         ) : (
           <div className="empty-state">
-            <div className="big">👋</div>
+            <div className="big"><Icon name="user" size={28} /></div>
             <div>Select a client to see details.</div>
           </div>
         )}

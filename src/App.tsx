@@ -147,7 +147,7 @@ export default function App() {
     return (
       <div style={{ display: "grid", placeItems: "center", height: "100vh", padding: 40 }}>
         <div className="card" style={{ maxWidth: 480, textAlign: "center" }}>
-          <div style={{ fontSize: 34, marginBottom: 10 }}>⚠️</div>
+          <div style={{ color: "var(--st-bad)", marginBottom: 10, display: "grid", placeItems: "center" }}><Icon name="alert" size={28} /></div>
           <h2 style={{ marginBottom: 8 }}>Studio OS could not start</h2>
           <p style={{ color: "var(--text-dim)", fontSize: 13 }}>{loadError}</p>
         </div>
@@ -182,13 +182,16 @@ export default function App() {
             key={item.id}
             className={`nav-item ${view === item.id ? "active" : ""}`}
             onClick={() => setView(item.id)}
+            title={item.label}
+            aria-label={item.label}
+            aria-current={view === item.id ? "page" : undefined}
           >
             <Icon name={item.icon} className="nav-icon" />
             {item.label}
           </button>
         ))}
         <div className="sidebar-footer">
-          Local-first · data lives on this machine
+          Local-first, on this machine
           <br />{appVersion ? `v${appVersion}` : ""}
         </div>
       </aside>

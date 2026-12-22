@@ -93,7 +93,7 @@ export function ControlRoomView({ data, activeRuns, onReload, showToast }: Props
           <div className="run-feed">
             {activeRuns.length === 0 && (
               <div className="empty-state">
-                <div className="big">📡</div>
+                <div className="big"><Icon name="control" size={28} /></div>
                 <div>No agent runs yet. Give an agent a task from the Studio or Agents view.</div>
               </div>
             )}
