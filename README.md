@@ -87,11 +87,12 @@ A fresh install starts empty apart from the studio's named agents. No projects o
 Design notes: `docs/design/`. Architecture and handoff: `docs/architecture/`.
 
 ## Install and upgrade
-macOS on Apple silicon only. Download the `.dmg` from the GitHub Release and drag Studio OS to Applications. An installed 0.2.x updates in place from Settings > About (signature-checked). On first start 0.3.0 migrates the database and saves `studio-os.db.bak-before-NNNN` beside it.
+macOS on Apple silicon only. Download the `.dmg` from the GitHub Release and drag Studio OS to Applications. An installed 0.2.x or 0.3.x updates in place from Settings > About (signature-checked). On first start 0.4.0 migrates the database and saves `studio-os.db.bak-before-NNNN` beside it.
 
 ## Known limitations
-- Claude, Codex and Mistral Vibe CLIs are listed in Capabilities as installed, not as executors.
-- Playbooks start from the Work tab. Pixel does not detect missing assets; Playwright inspects URLs only.
+- Claude Code, Codex and Mistral Vibe run recorded work only after you allow each one; allowing runs one real test question. They use your own accounts. Their order in routing is a policy, not a benchmark.
+- Chat starts recorded work from clear requests ("continue with Cuentacolores" in the project's room). Pixel's only open playbook is the Hub and repository status check; he does not detect missing assets. Playwright inspects URLs only.
+- Characters change pose with real events; they do not walk between rooms.
 - Conversation importers were tested with synthetic exports. Local models are weak; every deliverable needs your review.
 
 ## Releases and updates

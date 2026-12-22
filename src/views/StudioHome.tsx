@@ -56,7 +56,7 @@ export function StudioHome(props: Props) {
               department="studio"
               projectId={null}
               projectName={null}
-              greeting={`Hi, I'm ${nora?.name ?? "the receptionist"}. Tell me what you need. I know the studio's projects and clients, I look up what has been approved as knowledge, and I bring in the right room lead. I do not run anything myself.`}
+              greeting={`Hi, I'm ${nora?.name ?? "the receptionist"}. ${props.office?.snap ? `${props.office.snap.phase === "discovering" ? "I am still checking the studio's resources." : props.office.snap.phase === "action_required" ? "Something needs you before the studio can work: " : ""}${props.office.snap.phase === "discovering" ? "" : props.office.snap.message} ` : ""}Tell me what you need. I know the studio's projects and clients and I bring in the right room lead. To start recorded work, ask in the project's room.`}
               suggestions={real.filter((p) => p.department !== "ai").slice(0, 3).map((p) => `What is the current state of ${p.name}?`)}
               showToast={props.showToast}
               onReload={props.onReload as () => Promise<void>}

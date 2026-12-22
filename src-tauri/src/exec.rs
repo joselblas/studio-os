@@ -240,6 +240,10 @@ const PLAYBOOKS: &[Playbook] = &[
     Playbook { id: "web.inspect", department: "design", title: "Inspect a website", summary: "Opens a URL in a headless browser, saves screenshots, and collects page facts (status, title, headings, images without alt text, links). No form is submitted.", adapter: None, needs_input: true, sections: &[], complexity: "low" },
 ];
 
+pub fn playbook_titles() -> Vec<&'static str> {
+    PLAYBOOKS.iter().filter(|p| p.complexity != "low").map(|p| p.title).collect()
+}
+
 fn playbook(id: &str) -> Option<&'static Playbook> {
     PLAYBOOKS.iter().find(|p| p.id == id)
 }

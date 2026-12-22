@@ -4,7 +4,8 @@ import { api } from "../api";
 import type { Bootstrap } from "../types";
 
 type Overview = {
-  machines: { name: string; role: string; address: string; this_machine: boolean; status: string; detail: string }[];
+  machines: { name: string; role: string; address: string; this_machine: boolean; status: string; detail: string; checked_at?: string | null }[];
+  executors: { id: string; name: string; level: string; last_test: string | null; test_result: string | null; evidence: string; runs: number; tokens_in: number; tokens_out: number; can_run: string[]; where: string; billing: string }[];
   providers: { provider: string; locality: string; models: number; available: number; free: number; seen_working: number }[];
   tools: { id: string; name: string; kind: string; level: string; evidence: string }[];
   running: { id: string; title: string; agent: string | null; department: string; state: string; since: string | null; model: string | null }[];
@@ -40,13 +41,31 @@ export function ResourcesView({ data }: { data: Bootstrap }) {
       <p className="cap-note">Checked {o.checked_at}. Machines are probed now; models, tools and runs come from the database. Nothing on this page is simulated.</p>
       <h3 className="res-h">Machines</h3>
       <table className="res-table">
-        <thead><tr><th>Name</th><th>Role</th><th>Address</th><th>Status</th><th>Detail</th></tr></thead>
+        <thead><tr><th>Name</th><th>Role</th><th>Address</th><th>Status</th><th>Detail</th><th>Last check</th></tr></thead>
         <tbody>
           {o.machines.map((m) => (
-            <tr key={m.name}><td><strong>{m.name}</strong>{m.this_machine ? " (this Mac)" : ""}</td><td>{m.role}</td><td className="mono">{m.address}</td><td><span className={`cap-level ${m.status === "reachable" ? "cap-tested" : "cap-missing"}`}>{m.status}</span></td><td>{m.detail}</td></tr>
+            <tr key={m.name}><td><strong>{m.name}</strong>{m.this_machine ? " (this Mac)" : ""}</td><td>{m.role}</td><td className="mono">{m.address}</td><td><span className={`cap-level ${m.status === "reachable" ? "cap-tested" : "cap-missing"}`}>{m.status}</span></td><td>{m.detail}</td><td className="mono">{m.checked_at ?? o.checked_at}</td></tr>
           ))}
         </tbody>
       </table>
+      <h3 className="res-h">Executors</h3>
+      <table className="res-table">
+        <thead><tr><th>Executor</th><th>Level</th><th>Last test</th><th>Runs in work</th><th>Tokens in / out</th><th>Can run (recorded work, tools off)</th><th>Where and billing</th></tr></thead>
+        <tbody>
+          {o.executors.map((x) => (
+            <tr key={x.id}>
+              <td><strong>{x.name}</strong></td>
+              <td><span className={`cap-level cap-${x.level}`}>{x.level}</span></td>
+              <td className="mono">{x.last_test ? `${x.last_test} (${x.test_result})` : "not tested"}</td>
+              <td className="mono">{x.runs}</td>
+              <td className="mono">{x.tokens_in} / {x.tokens_out}</td>
+              <td>{x.can_run.join("; ")}</td>
+              <td>{x.where}. {x.billing}.</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="cap-note">Which executor is used is decided by policy order and your mode, not by benchmark. Tokens are shown only when the CLI reported them.</p>
       <h3 className="res-h">Providers and models</h3>
       <table className="res-table">
         <thead><tr><th>Provider</th><th>Where</th><th>Models</th><th>Available</th><th>Free</th><th>Seen working</th></tr></thead>

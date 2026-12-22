@@ -183,7 +183,7 @@ fn record_test(app: &tauri::AppHandle, id: &str, ok: bool, note: &str) {
 fn used_in_work(app: &tauri::AppHandle, model_prefix: &str) -> bool {
     let db = app.state::<Db>();
     let Ok(conn) = db.0.lock() else { return false };
-    conn.query_row("SELECT COUNT(*) FROM executions WHERE model_ref LIKE ?1 AND state IN ('review_requested','approved')", params![format!("{model_prefix}%")], |r| r.get::<_, i64>(0)).unwrap_or(0) > 0
+    conn.query_row("SELECT COUNT(*) FROM executions WHERE model_ref LIKE ?1 AND state = 'approved'", params![format!("{model_prefix}%")], |r| r.get::<_, i64>(0)).unwrap_or(0) > 0
 }
 
 // ---------------------------------------------------------------------------------------
@@ -386,6 +386,11 @@ pub fn discover(app: &tauri::AppHandle, force_tests: bool) {
         let host = host_of(base);
         let peer = peers.iter().find(|p| p["DNSName"].as_str().map(|d| d.trim_end_matches('.') == host).unwrap_or(false) || p["HostName"].as_str() == Some(host.as_str()));
         let online = peer.and_then(|p| p["Online"].as_bool());
+        if let Some(p) = peer {
+            let hn = p["HostName"].as_str().unwrap_or(&host).to_string();
+            put(app, Row { id: &format!("machine:{hn}"), kind: "machine", name: &hn, source: "tailscale", dept: Some("ai"), desc: &format!("Remote model server on Tailscale ({}).", p["OS"].as_str().unwrap_or("unknown OS")),
+                path: None, level: if online == Some(true) { "available" } else { "missing" }, evidence: format!("Tailscale peer {} is {}. It serves {pname} for OpenCode.", p["TailscaleIPs"][0].as_str().unwrap_or(&host), if online == Some(true) { "online" } else { "offline" }) });
+        }
         let cap = format!("provider:{pid}");
         let model = models.first().cloned().unwrap_or_default();
         let code = http_code(&format!("{base}/models"), 8);

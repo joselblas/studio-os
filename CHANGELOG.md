@@ -12,6 +12,9 @@ New
 - Routing modes Turbo, Economy and Quality. Auto stays the default. The explanation says when an executor was chosen by policy order because it has no benchmark yet.
 - Animated office driven by real events: characters sleep, wake, inspect, think, work, review, ask for approval, show failure. Specialists with a deliverable waiting for you stay in the asking pose.
 - Chat can start work: a clear request such as "continue working on Cuentacolores" in the right room starts the same recorded execution as the Work tab. Anything unclear stays a normal chat answer.
+- Resources dashboard: machines now include the Tailscale server behind a declared remote provider, with last check; a new Executors table shows level, last test, runs in recorded work, measured tokens and what each can run.
+- Nora greets with the studio's readiness. When a person has already allowed an executor and no local model reaches the bar for a non-client task, the allowed executor is used without a second question (never for client material, never in Economy). The model list offers allowed executors and tested remote providers for recorded work only, as a manual override.
+- "working" now means used in an approved deliverable, not just a produced one.
 - Migration 7 adds the "authenticated" level to the capabilities table (rebuilt; it is rediscovered at every start).
 
 Known limitations
