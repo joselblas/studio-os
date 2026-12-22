@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { check } from "@tauri-apps/plugin-updater";
 import { api } from "./api";
+import { useOffice } from "./office";
 import type { AgentRun, Bootstrap, RunUpdate } from "./types";
 import { StudioHome } from "./views/StudioHome";
 import { RoomView } from "./views/RoomView";
@@ -32,6 +33,16 @@ export default function App() {
   const [appVersion, setAppVersion] = useState("");
   const [chatBusy, setChatBusy] = useState<Record<string, string[]>>({});
   const [execBusy, setExecBusy] = useState<Record<string, { department: string; agent_id: string | null }>>({});
+  // Executions waiting for a human decision: the specialist is shown asking for approval.
+  const [execReview, setExecReview] = useState<Record<string, string | null>>({});
+  const office = useOffice(data?.agents ?? []);
+  useEffect(() => {
+    api.execList(null, null).then((l) => {
+      const m: Record<string, string | null> = {};
+      for (const e of l) if (e.state === "review_requested") m[e.id] = e.agent_id;
+      setExecReview(m);
+    }).catch(() => {});
+  }, []);
   useEffect(() => {
     api.appInfo().then((i) => setAppVersion(i.version)).catch(() => {});
   }, []);
@@ -104,6 +115,12 @@ export default function App() {
       setExecBusy((prev) => {
         const next = { ...prev };
         if (u.state === "received" || u.state === "running") next[u.id] = { department: u.department, agent_id: u.agent_id };
+        else delete next[u.id];
+        return next;
+      });
+      setExecReview((prev) => {
+        const next = { ...prev };
+        if (u.state === "review_requested") next[u.id] = u.agent_id;
         else delete next[u.id];
         return next;
       });
@@ -197,6 +214,11 @@ export default function App() {
     if (a.lead_of ? busyRooms.has(a.lead_of) : busyRooms.has(a.department)) workingAgentIds.add(a.id);
   }
   for (const e of Object.values(execBusy)) if (e.agent_id) workingAgentIds.add(e.agent_id);
+  // Animation modes: real work and real pending reviews override the office's own discovery modes.
+  const agentModes: Record<string, string> = { ...office.modes };
+  if (office.snap === null && Object.keys(office.modes).length === 0) for (const a of data.agents) agentModes[a.id] = "idle";
+  for (const id of Object.values(execReview)) if (id) agentModes[id] = "asking";
+  for (const id of workingAgentIds) agentModes[id] = "working";
 
   return (
     <div className="app">
@@ -227,6 +249,8 @@ export default function App() {
             data={data}
             activeRuns={activeRuns}
             workingAgentIds={workingAgentIds}
+            agentModes={agentModes}
+            office={office}
             selectedDept={selectedDept}
             setSelectedDept={setSelectedDept}
             selectedAgent={selectedAgent}

@@ -24,6 +24,7 @@ export interface StudioSceneHandle {
   dispose: () => void;
   focusDepartment: (deptId: string | null) => void;
   setAgentWorking: (agentId: string, working: boolean) => void;
+  setAgentMode: (agentId: string, mode: string) => void;
   setSelectedDepartment: (deptId: string | null) => void;
   setActiveDepartments: (ids: string[]) => void;
 }
@@ -43,6 +44,7 @@ interface AgentState {
   deptId: string;
   rig: AgentRig;
   baseY: number;
+  baseX?: number;
 }
 
 export function createStudioScene(
@@ -410,26 +412,44 @@ export function createStudioScene(
     const t = elapsed;
 
     // agents idle / working
-    for (const { rig, baseY } of agentStates) {
-      const speed = rig.working ? 6 : 2;
-      const amp = rig.working ? 0.045 : 0.025;
-      rig.group.position.y = baseY + Math.abs(Math.sin(t * speed + rig.phase)) * amp;
-      if (rig.working) {
-        rig.armL.rotation.x = -0.7 + Math.sin(t * 14 + rig.phase) * 0.25;
-        rig.armR.rotation.x = -0.7 + Math.sin(t * 14 + rig.phase + 1.5) * 0.25;
-        rig.halo.visible = true;
-        rig.halo.position.y = 1.28 + Math.sin(t * 3) * 0.05;
-        rig.halo.rotation.z = t * 1.5;
-      } else {
-        rig.armL.rotation.x = -0.7 + Math.sin(t * 1.5 + rig.phase) * 0.06;
-        rig.armR.rotation.x = -0.7 + Math.sin(t * 1.5 + rig.phase + 0.8) * 0.06;
-        rig.halo.visible = false;
+    for (const st of agentStates) {
+      const { rig, baseY } = st;
+      st.baseX ??= rig.group.position.x;
+      const ph = rig.phase;
+      const m = rig.working ? "working" : rig.mode;
+      let speed = 2, amp = 0.025, yaw = Math.sin(t * 0.7 + ph) * 0.25, pitch = 0, dx = 0;
+      let aL = -0.7 + Math.sin(t * 1.5 + ph) * 0.06, aR = -0.7 + Math.sin(t * 1.5 + ph + 0.8) * 0.06;
+      let halo = false, haloColor: string | number = rig.homeColor, haloSpeed = 1.5;
+      switch (m) {
+        case "sleeping": speed = 0.7; amp = 0.008; yaw = 0; pitch = 0.75; aL = aR = -0.05; break;
+        case "waking": speed = 3; amp = 0.05; yaw = Math.sin(t * 2 + ph) * 0.3; pitch = -0.15; aL = aR = -2.4 + Math.sin(t * 5 + ph) * 0.2; break;
+        case "inspecting": speed = 4; amp = 0.03; dx = Math.sin(t * 0.9 + ph) * 0.45; yaw = Math.sin(t * 2.2 + ph) * 0.6; aL = -0.9; aR = -0.9 + Math.sin(t * 3 + ph) * 0.2; halo = true; haloColor = 0x38bdf8; break;
+        case "working": speed = 6; amp = 0.045; aL = -0.7 + Math.sin(t * 14 + ph) * 0.25; aR = -0.7 + Math.sin(t * 14 + ph + 1.5) * 0.25; halo = true; break;
+        case "thinking": speed = 1.5; amp = 0.02; pitch = 0.15; yaw = Math.sin(t * 0.8 + ph) * 0.35; aR = -2.0 + Math.sin(t * 1.2 + ph) * 0.05; halo = true; haloColor = 0xa78bfa; haloSpeed = 0.8; break;
+        case "waiting": speed = 1.2; amp = 0.015; yaw = Math.sin(t * 0.9 + ph) * 0.7; aL = aR = -0.15; break;
+        case "reviewing": speed = 2; amp = 0.02; pitch = 0.4; yaw = Math.sin(t * 0.6 + ph) * 0.15; aL = -1.0 + Math.sin(t * 2 + ph) * 0.1; aR = -0.9; halo = true; haloColor = 0x34d399; haloSpeed = 0.6; break;
+        case "asking": speed = 3; amp = 0.03; yaw = 0; aR = -2.7 + Math.sin(t * 6 + ph) * 0.35; halo = true; haloColor = 0xfbbf24; haloSpeed = 2.5; break;
+        case "ready": speed = 5; amp = 0.1; yaw = 0; aL = aR = -2.5 + Math.sin(t * 4 + ph) * 0.15; halo = true; haloColor = 0x4ade80; break;
+        case "failed": speed = 2; amp = 0.01; yaw = Math.sin(t * 18 + ph) * 0.4; pitch = 0.5; aL = aR = -0.1; halo = true; haloColor = 0xf87171; haloSpeed = 0.5; break;
       }
-      rig.head.rotation.y = Math.sin(t * 0.7 + rig.phase) * 0.25;
+      rig.group.position.y = baseY + Math.abs(Math.sin(t * speed + ph)) * amp;
+      rig.group.position.x = st.baseX + dx;
+      rig.armL.rotation.x = aL;
+      rig.armR.rotation.x = aR;
+      rig.head.rotation.y = yaw;
+      rig.head.rotation.x = pitch;
+      rig.halo.visible = halo;
+      if (halo) {
+        const mat = rig.halo.material as THREE.MeshStandardMaterial;
+        mat.color.set(haloColor);
+        mat.emissive.set(haloColor);
+        rig.halo.position.y = 1.28 + Math.sin(t * 3) * 0.05;
+        rig.halo.rotation.z = t * haloSpeed;
+      }
     }
 
     // screen flicker; screens in a room with a working agent burn brighter and faster
-    const busyRooms = new Set(agentStates.filter((a) => a.rig.working).map((a) => a.deptId));
+    const busyRooms = new Set(agentStates.filter((a) => a.rig.working || ["working", "inspecting", "reviewing", "thinking"].includes(a.rig.mode)).map((a) => a.deptId));
     for (const room of rooms) {
       const busy = busyRooms.has(room.deptId);
       room.screens.forEach((mat, i) => {
@@ -504,6 +524,10 @@ export function createStudioScene(
     setAgentWorking(agentId, working) {
       const st = agentStates.find((a) => a.agentId === agentId);
       if (st) st.rig.working = working;
+    },
+    setAgentMode(agentId, mode) {
+      const st = agentStates.find((a) => a.agentId === agentId);
+      if (st) st.rig.mode = mode;
     },
     setActiveDepartments(ids) {
       activeSet = new Set(ids);

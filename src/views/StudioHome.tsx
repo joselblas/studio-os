@@ -6,11 +6,15 @@ import { ControlRoomView } from "./ControlRoomView";
 import { CalendarView } from "./CalendarView";
 import { RoomChat } from "../components/RoomChat";
 import { PixelSprite } from "../components/PixelSprite";
+import { OfficeReadiness } from "../components/OfficeReadiness";
+import type { useOffice } from "../office";
 
 interface Props {
   data: Bootstrap;
   activeRuns: AgentRun[];
   workingAgentIds: Set<string>;
+  agentModes: Record<string, string>;
+  office: ReturnType<typeof useOffice>;
   selectedDept: string | null;
   setSelectedDept: (d: string | null) => void;
   selectedAgent: string | null;
@@ -37,6 +41,7 @@ export function StudioHome(props: Props) {
           </button>
         ))}
       </div>
+      <OfficeReadiness office={props.office} showToast={props.showToast} />
       <div className="home-body">
         {tab === "reception" && (
           <div className="reception">
@@ -64,6 +69,7 @@ export function StudioHome(props: Props) {
             data={props.data}
             activeRuns={props.activeRuns}
             workingAgentIds={props.workingAgentIds}
+            agentModes={props.agentModes}
             selectedDept={props.selectedDept}
             setSelectedDept={props.setSelectedDept}
             selectedAgent={props.selectedAgent}

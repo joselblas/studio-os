@@ -179,31 +179,7 @@ fn discover() -> Vec<Found> {
         approvals: vec!["spending"],
     });
 
-    // Other agent runtimes: found and versioned, but not wired to run work. Saying so is the point.
-    for (bin, label, extra) in [
-        ("claude", "Claude CLI", "Subscription or API billed by Anthropic. Not wired into Studio OS: a run would be an external, billed provider and needs your policy decision."),
-        ("codex", "Codex CLI", "Billed by OpenAI. Not wired into Studio OS."),
-        ("vibe", "Mistral Vibe CLI", "Billed by Mistral. Not wired into Studio OS."),
-    ] {
-        let p = ["/.local/bin/", "/opt/homebrew/bin/", "/usr/local/bin/"].iter().map(|d| if d.starts_with('/') && d.starts_with("/.") { home.join(&d[1..]).join(bin) } else { PathBuf::from(d).join(bin) }).find(|p| p.exists());
-        let ver = p.as_ref().and_then(|p| run_quick(&p.to_string_lossy(), &["--version"], 10));
-        out.push(Found {
-            id: format!("tool:{bin}:{bin}"), kind: "tool", name: label.into(), source: "agent-runtime", department: None,
-            description: "Agent command line found on this machine.".into(),
-            path: p.map(|p| p.to_string_lossy().to_string()),
-            level: if ver.is_some() { "available" } else { "missing" },
-            evidence: match &ver { Some(v) => format!("{v}. {extra}"), None => "Not found or did not answer --version.".into() },
-            approvals: vec!["spending", "external_communication"],
-        });
-    }
-    let ollama = run_quick("/usr/bin/curl", &["-s", "-m", "3", "http://127.0.0.1:11434/api/version"], 5);
-    out.push(Found {
-        id: "tool:ollama:ollama".into(), kind: "provider", name: "Ollama (local models)".into(), source: "ollama", department: Some("ai"),
-        description: "Local model server. Models and benchmark scores live in the AI Lab.".into(), path: None,
-        level: if ollama.is_some() { "available" } else { "missing" },
-        evidence: ollama.map(|v| format!("answering on 127.0.0.1:11434: {v}")).unwrap_or_else(|| "Not answering on 127.0.0.1:11434.".into()),
-        approvals: vec![],
-    });
+    // Claude Code, Codex, Mistral Vibe, Ollama and remote model servers are owned by office.rs.
     // Production Hub (asset pipeline of Cuentacolores). Presence only: Studio OS never reads its token.
     let hub = home.join("Estudio/hub/server.py");
     let hub_running = run_quick("/usr/bin/curl", &["-s", "-m", "4", "http://maxi.local:8800/api/health"], 6).map(|s| s.contains("\"ok\"")).unwrap_or(false);
@@ -243,7 +219,7 @@ fn refresh_with(conn: &Connection, found: Vec<Found>) {
     // Anything no longer found is marked missing, never silently deleted.
     if let Ok(mut st) = conn.prepare("SELECT id FROM capabilities") {
         let ids: Vec<String> = st.query_map([], |r| r.get(0)).map(|r| r.flatten().collect()).unwrap_or_default();
-        for id in ids.into_iter().filter(|i| !seen.contains(i)) {
+        for id in ids.into_iter().filter(|i| !seen.contains(i) && !(i.starts_with("exec:") || i.starts_with("provider:") || i.starts_with("machine:"))) {
             let _ = conn.execute("UPDATE capabilities SET level = 'missing', evidence = 'no longer found on this machine', checked_at = ?2 WHERE id = ?1", params![id, t]);
         }
     }

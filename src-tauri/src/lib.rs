@@ -3,6 +3,7 @@ mod agents;
 mod chat;
 mod quality;
 mod exec;
+mod office;
 mod conversations;
 mod resources;
 mod capabilities;
@@ -34,6 +35,7 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .manage(Db(std::sync::Mutex::new(conn)))
         .manage(lab::LabState::default())
+        .manage(office::OfficeState::default())
         .setup(|app| {
             use tauri::Manager;
             // Register the canonical Cuentacolores repo (read-only) and refresh its snapshot in the background.
@@ -58,18 +60,15 @@ pub fn run() {
                 if let Some(pid) = alejandro {
                     let _ = project_intel::scan_project_inner(&db, &pid);
                 }
-                {
-                    // Capability detection runs subprocesses, so it happens before the lock is taken.
-                    let found = capabilities::discover_public();
-                    let conn = db.0.lock().unwrap();
-                    capabilities::refresh_found(&conn, found);
-                }
+                // The office discovers machines, executors, models and tools in the background.
+                office::spawn_background(handle.clone());
                 use tauri::Emitter;
                 let _ = handle.emit("studio://data-changed", ());
             });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            office::office_state, office::office_rediscover, office::office_set_mode, office::office_allow_executor,
             commands::bootstrap,
             commands::create_project,
             commands::update_project,

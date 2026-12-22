@@ -9,6 +9,7 @@ interface Props {
   data: Bootstrap;
   activeRuns: AgentRun[];
   workingAgentIds: Set<string>;
+  agentModes?: Record<string, string>;
   selectedDept: string | null;
   setSelectedDept: (d: string | null) => void;
   openLab?: () => void;
@@ -28,7 +29,7 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 export function StudioView(props: Props) {
-  const { data, workingAgentIds, selectedDept, setSelectedDept, selectedAgent, setSelectedAgent, showToast } = props;
+  const { data, workingAgentIds, agentModes, selectedDept, setSelectedDept, selectedAgent, setSelectedAgent, showToast } = props;
   const containerRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<StudioSceneHandle | null>(null);
 
@@ -76,9 +77,9 @@ export function StudioView(props: Props) {
 
   useEffect(() => {
     for (const agent of data.agents) {
-      sceneRef.current?.setAgentWorking(agent.id, workingAgentIds.has(agent.id));
+      sceneRef.current?.setAgentMode(agent.id, agentModes?.[agent.id] ?? (workingAgentIds.has(agent.id) ? "working" : "idle"));
     }
-  }, [data.agents, workingAgentIds]);
+  }, [data.agents, workingAgentIds, agentModes]);
 
   useEffect(() => {
     sceneRef.current?.setActiveDepartments(activeDepartments);

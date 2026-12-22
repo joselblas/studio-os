@@ -168,6 +168,10 @@ pub fn choose_model(conn: &Connection, p: &Profile, forced: Option<&str>) -> Cho
         }
         return Choice { model: Some(f.to_string()), approval: None, warnings: w, considered, reason: format!("{f} was chosen by a person for this run.") };
     }
+    if let Some(mut ch) = crate::office::executor_choice(conn, p) {
+        ch.considered = considered;
+        return ch;
+    }
     let need = min_score(p.complexity);
     let mut local: Vec<&Candidate> = cands.iter().filter(|c| c.locality == "local" && ctx_ok(&c.model_ref)).collect();
     let mut remote: Vec<&Candidate> = cands.iter().filter(|c| c.locality != "local" && c.free && ctx_ok(&c.model_ref)).collect();
@@ -380,6 +384,36 @@ pub fn exec_start(app: tauri::AppHandle, db: State<Db>, playbook_id: String, pro
     Ok(get(&conn, &id).unwrap_or(json!({"id": id})))
 }
 
+/// Chat can start real work: a clear work verb in a room whose lead has a playbook that fits the
+/// resolved project. Returns (playbook id, project id, request text). Nothing else is guessed.
+pub fn work_intent(conn: &Connection, route: &Value, text: &str) -> Option<(&'static str, Option<String>, String)> {
+    let t = text.to_lowercase();
+    const VERBS: &[&str] = &["continue working", "keep working", "work on", "let's work", "lets work", "start working", "get to work", "status check", "check the hub", "check the queue", "analyse", "analyze", "inspect", "sigue trabajando", "seguir trabajando", "seguimos con", "trabaja en", "trabajemos", "analiza", "inspecciona", "revisa el estado", "estado del hub"];
+    if !VERBS.iter().any(|v| t.contains(v)) {
+        return None;
+    }
+    let owner = route["owner_department"].as_str()?;
+    let pid = route["project_id"].as_str().map(String::from);
+    let adapter = pid.as_deref().and_then(|p| project_info(conn, p)).map(|p| p.1).unwrap_or_default();
+    let has = |words: &[&str]| words.iter().any(|w| t.contains(w));
+    let pb = match owner {
+        "game" if adapter == "cuentacolores" => "game.hub_status",
+        "clients" if adapter == "folder" && has(&["report", "informe", "seo", "analy", "analiz"]) => "clients.report_analysis",
+        _ if find_url(text).is_some() && has(&["inspect", "inspecciona", "analy", "analiz"]) => "web.inspect",
+        _ => return None,
+    };
+    Some((pb, pid, text.to_string()))
+}
+
+/// Starts a playbook from chat. Same path as the Work tab, so the same checks and review apply.
+pub fn start_from_chat(app: &tauri::AppHandle, playbook_id: &str, project_id: Option<String>, request: String) -> Result<Value, String> {
+    exec_start(app.clone(), app.state::<Db>(), playbook_id.to_string(), project_id, request, None)
+}
+
+pub fn playbook_title(id: &str) -> &'static str {
+    playbook(id).map(|p| p.title).unwrap_or("work")
+}
+
 fn get(conn: &Connection, id: &str) -> Option<Value> {
     conn.query_row("SELECT id, project_id, department, agent_id, agent_name, playbook, title, request, state, steps, plan, deliverable, evidence, validation, review_status, review_note, reviewed_at, model_ref, tokens_in, tokens_out, cost, usage_source, wall_ms, error, created_at, started_at, finished_at FROM executions WHERE id = ?1", params![id], row_json).ok()
 }
@@ -553,6 +587,12 @@ fn call_model(app: &tauri::AppHandle, id: &str, model: &str, prompt: &str, secs:
         return Err(("execution".into(), format!("Rayito (Ollama) is not reachable at {rayito}")));
     }
     step(app, id, "execution", "running", &format!("asking {model}"));
+    if model.starts_with("claude-code/") || model.starts_with("codex/") || model.starts_with("vibe/") {
+        let tr = crate::office::run_cli(app, model, prompt, secs.max(120));
+        if let Some(e) = &tr.error { return Err(("execution".into(), format!("{model} failed: {e}"))); }
+        step(app, id, "execution", "done", &format!("{model} answered in {:.0} s", tr.wall_ms as f64 / 1000.0));
+        return Ok(tr);
+    }
     let dir = std::env::temp_dir().join(format!("studio_os_exec_{}", uid()));
     let _ = std::fs::create_dir_all(&dir);
     let perm = json!({"edit": "deny", "bash": "deny", "webfetch": "deny", "external_directory": "deny"});

@@ -166,6 +166,9 @@ export interface AgentRig {
   halo: THREE.Mesh;
   phase: number;
   working: boolean;
+  /** Visual state: idle, sleeping, waking, inspecting, working, thinking, waiting, reviewing, asking, ready, failed. */
+  mode: string;
+  homeColor: string | number;
 }
 
 export function makeAgent(color: string): AgentRig {
@@ -205,7 +208,7 @@ export function makeAgent(color: string): AgentRig {
   halo.position.y = 1.28;
   halo.visible = false;
   g.add(body, head, visor, armL, armR, halo);
-  return { group: g, body, head, armL, armR, halo, phase: Math.random() * Math.PI * 2, working: false };
+  return { group: g, body, head, armL, armR, halo, phase: Math.random() * Math.PI * 2, working: false, mode: "idle", homeColor: color };
 }
 
 // ---------- department props ----------

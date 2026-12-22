@@ -614,6 +614,31 @@ pub fn chat_send(app: tauri::AppHandle, db: State<Db>, department: String, proje
     let conn = db.0.lock().map_err(|e| e.to_string())?;
     let thread_id = ensure_thread(&conn, &department, project_id.as_deref())?;
     let route = build_route(&conn, &department, project_id.as_deref(), &text, model_override.as_deref());
+    // A clear work request starts a real execution instead of a chat answer.
+    if let Some((pb, pid, request)) = crate::exec::work_intent(&conn, &route, &text) {
+        let (uid_msg, aid) = (uid(), uid());
+        let t = now();
+        conn.execute("INSERT INTO chat_messages (id, thread_id, role, content, created_at) VALUES (?1,?2,'user',?3,?4)", params![uid_msg, thread_id, text, t]).map_err(|e| e.to_string())?;
+        drop(conn);
+        let started = crate::exec::start_from_chat(&app, pb, pid.clone(), request);
+        let owner_dept = route["owner_department"].as_str().unwrap_or("").to_string();
+        let lead = db.0.lock().ok().and_then(|c| c.query_row("SELECT name FROM agents WHERE lead_of = ?1", [owner_dept], |r| r.get::<_, String>(0)).ok()).unwrap_or_else(|| "The room lead".into());
+        let (status, content, work) = match &started {
+            Ok(v) if v.get("needs_model_approval").is_some() => ("done", format!("{lead} can do this ({}), but it needs a decision first: {} Open the Work tab of this room to choose. Nothing has started.", crate::exec::playbook_title(pb), v["needs_model_approval"]["why"].as_str().unwrap_or("a stronger model needs your approval.")), json!({"playbook": pb, "state": "needs_approval"})),
+            Ok(v) => ("done", format!("{lead} started: {}. {} Every step is recorded and the result will wait for your review in this room's Work tab. Nothing is sent, published or committed.", crate::exec::playbook_title(pb), v["plan"]["model_reason"].as_str().map(|r| format!("Model: {r}")).unwrap_or_default()), json!({"playbook": pb, "execution_id": v["id"], "state": "started"})),
+            Err(e) => ("failed", format!("I could not start {}: {e}", crate::exec::playbook_title(pb)), json!({"playbook": pb, "state": "not_started"})),
+        };
+        let mut route2 = route.clone();
+        route2["work"] = work;
+        let conn = db.0.lock().map_err(|e| e.to_string())?;
+        conn.execute("INSERT INTO chat_messages (id, thread_id, role, content, route, status, created_at) VALUES (?1,?2,'assistant',?3,?4,?5,?6)", params![aid, thread_id, content, route2.to_string(), status, now()]).map_err(|e| e.to_string())?;
+        let _ = conn.execute("UPDATE chat_threads SET updated_at = ?2 WHERE id = ?1", params![thread_id, now()]);
+        log_activity(&conn, project_id.as_deref(), "chat", &aid, "started_work", "human", json!({"playbook": pb}));
+        let out = json!({"thread_id": thread_id, "user": message_json(&conn, &uid_msg), "assistant": message_json(&conn, &aid)});
+        drop(conn);
+        emit(&app, &thread_id, &aid, status, "");
+        return Ok(out);
+    }
     let (uid_msg, aid) = (uid(), uid());
     let t = now();
     conn.execute("INSERT INTO chat_messages (id, thread_id, role, content, created_at) VALUES (?1,?2,'user',?3,?4)", params![uid_msg, thread_id, text, t]).map_err(|e| e.to_string())?;
