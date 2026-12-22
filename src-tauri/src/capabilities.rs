@@ -204,7 +204,7 @@ fn refresh_with(conn: &Connection, found: Vec<Found>) {
     // Anything no longer found is marked missing, never silently deleted.
     if let Ok(mut st) = conn.prepare("SELECT id FROM capabilities") {
         let ids: Vec<String> = st.query_map([], |r| r.get(0)).map(|r| r.flatten().collect()).unwrap_or_default();
-        for id in ids.into_iter().filter(|i| !seen.contains(i) && !(i.starts_with("exec:") || i.starts_with("provider:") || i.starts_with("machine:") || i.starts_with("memory:"))) {
+        for id in ids.into_iter().filter(|i| !seen.contains(i) && !(i.starts_with("exec:") || i.starts_with("provider:") || i.starts_with("machine:") || i.starts_with("memory:") || i == "tool:opencode:opencode")) {
             let _ = conn.execute("UPDATE capabilities SET level = 'missing', evidence = 'no longer found on this machine', checked_at = ?2 WHERE id = ?1", params![id, t]);
         }
     }

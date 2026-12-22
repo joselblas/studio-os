@@ -2,6 +2,9 @@
 
 ## Unreleased (video-production branch, not released)
 
+- Campaigns redesigned as a production floor: real agents (Dante, Reel, Coco) at stations driven by real phase state, expandable pipeline, piece cards with in-app playback and version comparison, activity feed from recorded events, native folder picker with remembered folders, several folders per campaign, Reception can start and control campaigns without duplicates. New dependency: tauri-plugin-dialog (dialog:allow-open only). Video playback uses the asset protocol, scoped per file to the piece being viewed.
+
+
 - Video campaigns: six phases with gates, pause and resume, retries that keep earlier attempts, three tables (migration 0008). Technical inventory and QA with ffprobe and ffmpeg, fact registry, per-publication approvals, guided Meta checklist, natural-language revision of one piece, Reception intent, Campaigns tab in Video Production. Editing waits for Productora job types (contract in docs/architecture). See docs/architecture/2026-12-22-video-campaigns.md.
 
 ## Unreleased

@@ -69,9 +69,8 @@ export function ProductionFloor({ stations, onOpen }: { stations: Station[]; onO
           <span className="cmp-char">
             <Bitmap rows={CHAR} size={4} colors={{ k: "#151922", s: "#f0c9a0", h: s.hair, c: s.color, K: "#151922", d: "#151922" }} />
           </span>
-          <span className="cmp-desk">
-            <span className="cmp-prop"><Bitmap rows={PROPS[s.phase] ?? PROPS.inventory} size={3} colors={{ k: "#151922", w: "#ffffff", c: s.color }} /></span>
-          </span>
+          <span className="cmp-prop"><Bitmap rows={PROPS[s.phase] ?? PROPS.inventory} size={3} colors={{ k: "#151922", w: "#ffffff", c: s.color }} /></span>
+          <span className="cmp-desk" />
           <span className="cmp-station-label">{s.label}</span>
           <span className="cmp-station-agent">{s.agent} · <b>{STATE_WORD[s.state]}</b></span>
           <span className="cmp-station-doing">{s.doing}</span>

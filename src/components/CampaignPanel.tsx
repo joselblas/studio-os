@@ -119,7 +119,7 @@ export function CampaignPanel({ projectId, projects, showToast }: Props) {
       : state === "waiting" ? (p?.note || "Waiting for your approval")
       : state === "blocked" || state === "failed" ? (p?.note || "Blocked")
       : state === "done" ? (p?.note || "Finished")
-      : (p?.detail?.blocked_by ?? []).length ? `Waiting for ${(p.detail.blocked_by[0] as string).replace("needs ", "")}` : "Available";
+      : (p?.detail?.blocked_by ?? []).length ? `Waiting for ${PHASES.find((x) => (p.detail.blocked_by[0] as string).includes(x.id))?.label ?? "an earlier phase"}` : "Available";
     return { phase: ph.id, label: ph.floor, agent, color: st.color, hair: st.hair, state, doing, delivered: state === "done" && arts.length ? arts[arts.length - 1].label : undefined };
   }), [phases]);
 
@@ -167,7 +167,7 @@ export function CampaignPanel({ projectId, projects, showToast }: Props) {
             </div>
             <div className="cmp-head-side">
               <div className="cmp-stat"><b>{tokens ? tokens.toLocaleString() : "0"}</b><span>tokens measured (AI)</span></div>
-              <div className="cmp-stat"><b>{d?.costs ? `${(d.costs.wall_ms / 1000).toFixed(0)} s` : ""}</b><span>time recorded</span></div>
+              <div className="cmp-stat"><b>{d?.costs ? `${(d.costs.wall_ms / 1000).toFixed(1)} s` : ""}</b><span>time recorded</span></div>
               {c.state === "active" ? <button className="btn small" onClick={() => act(() => api.campaignSetState(c.id, "paused"), "Paused. Nothing is lost.")}>Pause</button>
                 : c.state === "paused" ? <button className="btn small primary" onClick={() => act(() => api.campaignSetState(c.id, "active"), "Resumed")}>Resume</button> : null}
             </div>

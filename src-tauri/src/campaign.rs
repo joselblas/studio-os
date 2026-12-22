@@ -1052,7 +1052,7 @@ fn run_inventory(app: tauri::AppHandle, id: String, c: Value) -> Result<Value, S
                 let eid = record_tool_exec(&app, project, "video", "video.inventory", "Technical media inventory", &format!("[campaign:{id}] {root}"), steps, &md, ev, json!({"ok": true, "checks": [{"name": "ffprobe on every new or changed file", "ok": true}, {"name": "media folders not modified", "ok": true}]}), wall, false, None);
                 let interrupted = r["interrupted"] == true;
                 if let Ok(conn) = app.state::<Db>().0.lock() {
-                    let _ = conn.execute("UPDATE campaign_phases SET execution_id = ?3 WHERE campaign_id = ?1 AND phase = 'inventory'", params![id, eid]);
+                    let _ = conn.execute("UPDATE campaign_phases SET execution_id = ?2 WHERE campaign_id = ?1 AND phase = 'inventory'", params![id, eid]);
                     add_artifact(&conn, &id, "inventory", "inventory.md", &dir.join("inventory.md").to_string_lossy(), "report", attempt);
                     add_artifact(&conn, &id, "inventory", "inventory.json", &dir.join("inventory-report.json").to_string_lossy(), "data", attempt);
                     if interrupted {
@@ -1065,7 +1065,7 @@ fn run_inventory(app: tauri::AppHandle, id: String, c: Value) -> Result<Value, S
             Err(e) => {
                 let eid = record_tool_exec(&app, project, "video", "video.inventory", "Technical media inventory", &format!("[campaign:{id}] {root}"), vec![st("scan", "failed", &e)], "", vec![], json!({"ok": false}), wall, false, Some(&e));
                 if let Ok(conn) = app.state::<Db>().0.lock() {
-                    let _ = conn.execute("UPDATE campaign_phases SET execution_id = ?3 WHERE campaign_id = ?1 AND phase = 'inventory'", params![id, eid]);
+                    let _ = conn.execute("UPDATE campaign_phases SET execution_id = ?2 WHERE campaign_id = ?1 AND phase = 'inventory'", params![id, eid]);
                     set_phase(&conn, &id, "inventory", "failed", Some(&e));
                 }
             }
@@ -1132,7 +1132,7 @@ fn run_qa(app: tauri::AppHandle, id: String, c: Value) -> Result<Value, String> 
         let wall = started.elapsed().as_millis() as i64;
         let eid = record_tool_exec(&app, c["project_id"].as_str(), "video", "video.qa", "Technical QA of the exports", &format!("[campaign:{id}]"), steps, &md, evidence, json!({"ok": !any_fail, "checks": [{"name": "every export measured with ffprobe and ffmpeg", "ok": errors.is_empty()}]}), wall, true, None);
         if let Ok(conn) = app.state::<Db>().0.lock() {
-            let _ = conn.execute("UPDATE campaign_phases SET execution_id = ?3 WHERE campaign_id = ?1 AND phase = 'qa'", params![id, eid]);
+            let _ = conn.execute("UPDATE campaign_phases SET execution_id = ?2 WHERE campaign_id = ?1 AND phase = 'qa'", params![id, eid]);
             let report = cdir(&id).join(format!("qa-report-attempt{attempt}.md"));
             let _ = std::fs::write(&report, &md);
             add_artifact(&conn, &id, "qa", &format!("QA report (attempt {attempt})"), &report.to_string_lossy(), "report", attempt);
