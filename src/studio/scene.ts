@@ -226,6 +226,8 @@ export function createStudioScene(
       map: getLabelTexture(dept.name, dept.color),
       transparent: true,
       depthTest: false,
+      toneMapped: false,
+      fog: false,
     });
     const label = new THREE.Sprite(labelMat);
     label.scale.set(4.6, 1.15, 1);

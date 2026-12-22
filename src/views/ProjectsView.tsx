@@ -5,6 +5,8 @@ import type { Bootstrap, Project } from "../types";
 import { Icon } from "../components/Icon";
 
 interface Props {
+  /** When set, the view is scoped to one room: department filter hidden, new projects default to it. */
+  scopeDept?: string;
   data: Bootstrap;
   onReload: () => Promise<void>;
   showToast: (msg: string, error?: boolean) => void;
@@ -18,7 +20,7 @@ const STATUS_COLOR: Record<string, string> = {
   paused: "var(--st-bad)",
 };
 
-export function ProjectsView({ data, onReload, showToast }: Props) {
+export function ProjectsView({ data, onReload, showToast, scopeDept }: Props) {
   const [filterDept, setFilterDept] = useState<string>("all");
   const [filterStatus, setFilterStatus] = useState<string>("all");
   const [editing, setEditing] = useState<Project | null>(null);
@@ -49,14 +51,14 @@ export function ProjectsView({ data, onReload, showToast }: Props) {
       </div>
 
       <div style={{ display: "flex", gap: 10, marginBottom: 18, flexWrap: "wrap" }}>
-        <select value={filterDept} onChange={(e) => setFilterDept(e.target.value)} style={{ width: 190 }}>
+        {!scopeDept && <select value={filterDept} onChange={(e) => setFilterDept(e.target.value)} style={{ width: 190 }}>
           <option value="all">All departments</option>
           {DEPARTMENTS.map((d) => (
             <option key={d.id} value={d.id}>
               {d.name}
             </option>
           ))}
-        </select>
+        </select>}
         <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} style={{ width: 160 }}>
           <option value="all">All statuses</option>
           {PROJECT_STATUSES.map((s) => (
@@ -130,6 +132,7 @@ export function ProjectsView({ data, onReload, showToast }: Props) {
       {(creating || editing) && (
         <ProjectModal
           project={editing}
+          defaultDepartment={scopeDept}
           data={data}
           onClose={() => { setCreating(false); setEditing(null); }}
           onSaved={async () => {
@@ -146,17 +149,19 @@ export function ProjectsView({ data, onReload, showToast }: Props) {
 
 function ProjectModal({
   project,
+  defaultDepartment,
   data,
   onClose,
   onSaved,
 }: {
   project: Project | null;
+  defaultDepartment?: string;
   data: Bootstrap;
   onClose: () => void;
   onSaved: () => void;
 }) {
   const [name, setName] = useState(project?.name ?? "");
-  const [department, setDepartment] = useState(project?.department ?? "design");
+  const [department, setDepartment] = useState(project?.department ?? defaultDepartment ?? "design");
   const [status, setStatus] = useState(project?.status ?? "planning");
   const [clientId, setClientId] = useState(project?.client_id ?? "");
   const [description, setDescription] = useState(project?.description ?? "");

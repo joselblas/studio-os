@@ -3,45 +3,28 @@ import { listen } from "@tauri-apps/api/event";
 import { check } from "@tauri-apps/plugin-updater";
 import { api } from "./api";
 import type { AgentRun, Bootstrap, RunUpdate } from "./types";
-import { StudioView } from "./views/StudioView";
-import { ProjectsView } from "./views/ProjectsView";
-import { TasksView } from "./views/TasksView";
-import { AgentsView } from "./views/AgentsView";
-import { ControlRoomView } from "./views/ControlRoomView";
-import { ClientsView } from "./views/ClientsView";
-import { CalendarView } from "./views/CalendarView";
-import { IdeasView } from "./views/IdeasView";
-import { LabView } from "./views/LabView";
+import { StudioHome } from "./views/StudioHome";
+import { RoomView } from "./views/RoomView";
+import { PixelSprite } from "./components/PixelSprite";
+import { DEPARTMENTS } from "./studio/departments";
 import { SettingsView } from "./views/SettingsView";
-import { WorkspaceView } from "./views/WorkspaceView";
 import { Icon } from "./components/Icon";
 
-type ViewId =
-  | "studio"
-  | "projects"
-  | "tasks"
-  | "agents"
-  | "control"
-  | "workspace"
-  | "lab"
-  | "clients"
-  | "calendar"
-  | "ideas"
-  | "settings";
+type ViewId = "studio" | "game" | "video" | "app" | "design" | "clients" | "media" | "ai" | "settings";
 
-const NAV: { id: ViewId; label: string; icon: string }[] = [
-  { id: "studio", label: "Studio", icon: "studio" },
-  { id: "projects", label: "Projects", icon: "projects" },
-  { id: "tasks", label: "Tasks", icon: "tasks" },
-  { id: "agents", label: "Agents", icon: "agents" },
-  { id: "control", label: "Control Room", icon: "control" },
-  { id: "workspace", label: "Workspace", icon: "workspace" },
-  { id: "lab", label: "AI Lab", icon: "lab" },
-  { id: "clients", label: "Clients", icon: "clients" },
-  { id: "calendar", label: "Calendar", icon: "calendar" },
-  { id: "ideas", label: "Ideas", icon: "ideas" },
-  { id: "settings", label: "Settings", icon: "settings" },
-];
+// Home, the seven rooms (ids unchanged), and Settings pinned to the bottom.
+const ROOM_NAV: { id: ViewId; label: string }[] = DEPARTMENTS.map((d) => ({ id: d.id as ViewId, label: d.name }));
+
+function NavButton(p: { id: string; label: string; sprite: string; color?: string; active: boolean; onClick: () => void; badge?: number; working?: boolean; separated?: boolean }) {
+  return (
+    <button className={`nav-item ${p.active ? "active" : ""} ${p.separated ? "separated" : ""}`} onClick={p.onClick} title={p.label} aria-label={p.label} aria-current={p.active ? "page" : undefined}>
+      <PixelSprite name={p.sprite} color={p.color ?? "var(--blue)"} size={20} className="nav-sprite" />
+      <span className="nav-text">{p.label}</span>
+      {p.working && <span className="nav-live" title="agents working" />}
+      {!!p.badge && <span className="nav-badge" title="awaiting your approval">{p.badge}</span>}
+    </button>
+  );
+}
 
 export default function App() {
   const [view, setView] = useState<ViewId>("studio");
@@ -177,19 +160,13 @@ export default function App() {
             <div className="brand-sub">{data.settings.studio_name || "My Studio"}</div>
           </div>
         </div>
-        {NAV.map((item) => (
-          <button
-            key={item.id}
-            className={`nav-item ${view === item.id ? "active" : ""}`}
-            onClick={() => setView(item.id)}
-            title={item.label}
-            aria-label={item.label}
-            aria-current={view === item.id ? "page" : undefined}
-          >
-            <Icon name={item.icon} className="nav-icon" />
-            {item.label}
-          </button>
+        <NavButton id="studio" label="Studio" sprite="studio" active={view === "studio"} onClick={() => setView("studio")} badge={data.runs.filter((r) => r.status === "awaiting_approval").length} />
+        <div className="nav-label">Rooms</div>
+        {ROOM_NAV.map((item) => (
+          <NavButton key={item.id} id={item.id} label={item.label} sprite={item.id} color={DEPARTMENTS.find((d) => d.id === item.id)?.color} active={view === item.id} onClick={() => setView(item.id)} working={data.agents.some((a) => a.department === item.id && workingAgentIds.has(a.id))} />
         ))}
+        <div className="nav-spacer" />
+        <NavButton id="settings" label="Settings" sprite="settings" active={view === "settings"} onClick={() => setView("settings")} separated />
         <div className="sidebar-footer">
           Local-first, on this machine
           <br />{appVersion ? `v${appVersion}` : ""}
@@ -198,7 +175,7 @@ export default function App() {
 
       <main className="main">
         {view === "studio" && (
-          <StudioView
+          <StudioHome
             data={data}
             activeRuns={activeRuns}
             workingAgentIds={workingAgentIds}
@@ -208,40 +185,13 @@ export default function App() {
             setSelectedAgent={setSelectedAgent}
             onReload={reload}
             showToast={showToast}
-            openLab={() => setView("lab")}
+            enterRoom={(id) => setView(id as ViewId)}
           />
         )}
-        {view === "projects" && (
-          <ProjectsView data={data} onReload={reload} showToast={showToast} />
+        {DEPARTMENTS.some((d) => d.id === view) && (
+          <RoomView key={view} room={view} data={data} activeRuns={activeRuns} workingAgentIds={workingAgentIds} onReload={reload} showToast={showToast} />
         )}
-        {view === "tasks" && (
-          <TasksView
-            data={data}
-            activeRuns={activeRuns}
-            onReload={reload}
-            showToast={showToast}
-          />
-        )}
-        {view === "agents" && (
-          <AgentsView
-            data={data}
-            activeRuns={activeRuns}
-            workingAgentIds={workingAgentIds}
-            onReload={reload}
-            showToast={showToast}
-          />
-        )}
-        {view === "control" && (
-          <ControlRoomView data={data} activeRuns={activeRuns} onReload={reload} showToast={showToast} />
-        )}
-        {view === "workspace" && <WorkspaceView onNavigate={(v) => setView(v as ViewId)} />}
-        {view === "lab" && <LabView showToast={showToast} />}
-        {view === "clients" && <ClientsView data={data} onReload={reload} showToast={showToast} />}
-        {view === "calendar" && <CalendarView data={data} onReload={reload} showToast={showToast} />}
-        {view === "ideas" && <IdeasView data={data} onReload={reload} showToast={showToast} />}
-        {view === "settings" && (
-          <SettingsView data={data} onReload={reload} showToast={showToast} />
-        )}
+        {view === "settings" && <SettingsView data={data} onReload={reload} showToast={showToast} />}
       </main>
 
       {toast && <div className={`toast ${toast.error ? "error" : ""}`}>{toast.msg}</div>}

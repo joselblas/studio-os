@@ -1,5 +1,5 @@
 /*
-  Studio OS design system, v1 ("Paper & Ink").
+  Studio OS design system, v2 ("Pixel Workshop"): warm-light shell, blue structure, pixel-art identity.
   Reference: docs/design/2026-12-22-design-system.md
   Specimen:  docs/design/specimen.html (uses this file directly)
 
@@ -17,27 +17,33 @@
 
 :root {
   /* Paper: warm neutral surfaces, lightest to darkest */
-  --paper-0: #fcfaf5; /* raised: cards, inputs, modals */
-  --paper-1: #f6f3ea; /* canvas: the working surface */
-  --paper-2: #eeeadc; /* recessed: sidebar, table heads, wells */
-  --paper-3: #e3ddcb; /* pressed / hover on recessed */
+  --paper-0: #ffffff; /* raised: cards, inputs, modals */
+  --paper-1: #f7f6f1; /* canvas: the working surface */
+  --paper-2: #eceae1; /* recessed: sidebar, table heads, wells */
+  --paper-3: #dfdccf; /* pressed / hover on recessed */
 
   /* Ink: text, lightest contrast first */
-  --ink-1: #1c1a17; /* primary text, 16.5:1 on paper-1 */
-  --ink-2: #4a463f; /* secondary text, 8.2:1 */
-  --ink-3: #6b665a; /* tertiary / labels, 5.2:1 (minimum for text) */
+  --ink-1: #151922; /* primary text and pixel outline */
+  --ink-2: #424856; /* secondary text */
+  --ink-3: #666b78; /* tertiary / labels, above 5:1 on paper-1 (minimum for text) */
   --ink-4: #a39d8d; /* disabled, decorative only. Never for text that matters */
 
   /* Rules */
-  --rule: #ddd7c6; /* hairline separators */
-  --rule-strong: #c3bca8; /* control borders, emphasis rules */
+  --rule: #dcd9cc; /* hairline separators */
+  --rule-strong: #bdb9a8; /* control borders, emphasis rules */
+
+  /* Structure and interaction: one strong blue */
+  --blue: #2350e8;
+  --blue-strong: #1739b8;
+  --blue-wash: #e4ebff;
+  --outline: var(--ink-1); /* crisp pixel outline */
 
   /* Meaning. One hue per meaning, never decorative. */
   --signal: #c63f17; /* needs you: approvals, selection marker, focus, primary emphasis. 4.9:1 on paper-1 */
   --signal-strong: #a53110;
   --signal-wash: #f5ded3;
-  --st-plan: #2d5b87; /* planning, queued, simulated */
-  --st-plan-wash: #dde7f0;
+  --st-plan: #2350e8; /* planning, queued, simulated */
+  --st-plan-wash: #e4ebff;
   --st-ok: #3b6a37; /* active, running, live, passed */
   --st-ok-wash: #e0ead9;
   --st-warn: #8a5a00; /* in review, caution, estimated */
@@ -48,21 +54,21 @@
 
   /* Departments: categorical identity, the only decorative-looking colour,
      and it is information: it says which room the work belongs to. */
-  --dept-game: #7a62ad;
-  --dept-video: #c2503f;
-  --dept-app: #2a8a91;
-  --dept-design: #c25f8a;
-  --dept-clients: #4d8754;
-  --dept-media: #c4962c;
-  --dept-ai: #3f7cb0;
+  --dept-game: #7a58d6;
+  --dept-video: #e0523a;
+  --dept-app: #1b9aa6;
+  --dept-design: #e0558f;
+  --dept-clients: #3fa05a;
+  --dept-media: #e0a21c;
+  --dept-ai: #2f86d9;
 
   /* Stage: the 3D studio is a dark viewport set into the paper, like a lightbox */
-  --stage: #17150f;
+  --stage: #14171f;
   --stage-ink: #ece7d9;
   --stage-rule: rgba(236, 231, 217, 0.14);
 
   /* Type */
-  --font-display: ui-serif, "New York", "Iowan Old Style", Charter, Georgia, serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Helvetica Neue", sans-serif;
   --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Helvetica Neue", sans-serif;
   --font-data: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
@@ -85,12 +91,13 @@
   --s-6: 32px;
 
   /* Shape: small and square. Studio tools are drawn with a rule, not pillowed. */
-  --r-1: 2px; /* badges, tags */
-  --r-2: 4px; /* controls, cards, rows */
-  --r-3: 6px; /* modals, floating panels */
+  --r-1: 0; /* badges, tags: square, pixel-crisp */
+  --r-2: 2px; /* controls, cards, rows */
+  --r-3: 2px; /* modals, floating panels */
 
   /* Elevation: flat by default. Only things that float get a shadow. */
-  --lift: 0 1px 0 var(--rule), 0 12px 32px -12px rgba(28, 26, 23, 0.28);
+  --lift: 4px 4px 0 var(--outline); /* hard pixel offset, never blurred */
+  --lift-sm: 2px 2px 0 var(--outline);
 
   /* Motion */
   --ease: cubic-bezier(0.2, 0, 0, 1);
@@ -104,7 +111,7 @@
   --text-primary: var(--ink-1);
   --text-secondary: var(--ink-2);
   --text-tertiary: var(--ink-3);
-  --focus-ring: 0 0 0 2px var(--paper-1), 0 0 0 4px var(--signal);
+  --focus-ring: 0 0 0 2px var(--paper-0), 0 0 0 4px var(--blue);
 
   /* Legacy aliases. Existing views reference these names; they resolve to the
      new tokens so nothing renders off-system. Prefer the semantic names above
@@ -168,13 +175,13 @@ h1,
 h2,
 h3 {
   font-family: var(--font-display);
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: -0.01em;
   line-height: 1.2;
 }
 
 ::selection {
-  background: var(--signal-wash);
+  background: var(--blue-wash);
   color: var(--ink-1);
 }
 
@@ -219,7 +226,7 @@ input:focus,
 textarea:focus,
 select:focus {
   outline: none;
-  border-color: var(--signal);
+  border-color: var(--blue);
   box-shadow: var(--focus-ring);
 }
 
@@ -295,8 +302,8 @@ button.lab-run {
 
 /* Navigation: recessed paper, hairline on the working side */
 .sidebar {
-  width: 216px;
-  min-width: 216px;
+  width: 232px;
+  min-width: 232px;
   background: var(--surface-recessed);
   border-right: 1px solid var(--rule);
   display: flex;
@@ -319,36 +326,24 @@ button.lab-run {
 .brand-mark {
   width: 30px;
   height: 30px;
-  border-radius: var(--r-2);
-  background: var(--ink-1);
-  color: var(--paper-0);
+  background: var(--blue);
+  color: #fff;
   display: grid;
   place-items: center;
-  font-family: var(--font-display);
-  font-weight: 700;
-  font-size: 14px;
-  letter-spacing: -0.02em;
-  position: relative;
+  font-family: var(--font-data);
+  font-weight: 800;
+  font-size: 13px;
+  letter-spacing: -0.04em;
   flex-shrink: 0;
-}
-
-.brand-mark::after {
-  content: "";
-  position: absolute;
-  right: -3px;
-  bottom: -3px;
-  width: 8px;
-  height: 8px;
-  background: var(--signal);
-  border-radius: 50%;
-  border: 2px solid var(--surface-recessed);
+  border: 2px solid var(--outline);
+  box-shadow: var(--lift-sm);
 }
 
 .brand-name {
   font-family: var(--font-display);
-  font-weight: 700;
+  font-weight: 800;
   font-size: var(--t-lead);
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
   line-height: 1.15;
 }
 
@@ -386,8 +381,8 @@ button.lab-run {
 .nav-item.active {
   background: var(--paper-0);
   color: var(--text-primary);
-  font-weight: 600;
-  box-shadow: 0 0 0 1px var(--rule);
+  font-weight: 700;
+  box-shadow: 0 0 0 2px var(--outline);
 }
 
 .nav-item.active::before {
@@ -396,9 +391,8 @@ button.lab-run {
   left: 0;
   top: 6px;
   bottom: 6px;
-  width: 2px;
-  background: var(--signal);
-  border-radius: 1px;
+  width: 3px;
+  background: var(--blue);
 }
 
 .nav-icon {
@@ -445,15 +439,15 @@ button.lab-run {
   justify-content: space-between;
   margin-bottom: 22px;
   padding-bottom: 14px;
-  border-bottom: 2px solid var(--ink-1);
+  border-bottom: 2px solid var(--outline);
   gap: 16px;
 }
 
 .view-title {
   font-family: var(--font-display);
   font-size: var(--t-h1);
-  font-weight: 600;
-  letter-spacing: -0.02em;
+  font-weight: 800;
+  letter-spacing: -0.03em;
   line-height: 1.1;
 }
 
@@ -505,24 +499,30 @@ button.lab-run {
 }
 
 .btn.primary {
-  background: var(--ink-1);
-  border-color: var(--ink-1);
-  color: var(--paper-0);
+  background: var(--blue);
+  border: 2px solid var(--outline);
+  color: #fff;
+  box-shadow: var(--lift-sm);
+  padding: 5px 11px;
 }
 
 .btn.primary:hover:not(:disabled) {
-  background: #38342d;
-  border-color: #38342d;
+  background: var(--blue-strong);
+  border-color: var(--outline);
 }
 
+/* pixel press: the button sinks into its shadow */
 .btn.primary:active:not(:disabled) {
-  background: #000;
+  background: var(--blue-strong);
+  transform: translate(2px, 2px);
+  box-shadow: none;
 }
 
 .btn.primary:disabled {
-  background: var(--ink-4);
+  background: var(--paper-3);
   border-color: var(--ink-4);
-  color: var(--paper-1);
+  color: var(--ink-3);
+  box-shadow: none;
 }
 
 .btn.signal {
@@ -704,7 +704,7 @@ button.lab-run {
   max-height: calc(100vh - 80px);
   overflow-y: auto;
   background: var(--paper-0);
-  border: 1px solid var(--ink-1);
+  border: 2px solid var(--outline);
   border-radius: var(--r-3);
   padding: 22px 24px;
   box-shadow: var(--lift);
@@ -798,8 +798,8 @@ button.lab-run {
 
 .list-row.selected,
 .list-row.active {
-  background: var(--paper-0);
-  box-shadow: inset 2px 0 0 var(--signal);
+  background: var(--blue-wash);
+  box-shadow: inset 3px 0 0 var(--blue);
 }
 
 .list-row .grow {
@@ -862,10 +862,10 @@ button.lab-run {
 }
 
 .stat-card .value {
-  font-family: var(--font-display);
+  font-family: var(--font-data);
   font-size: var(--t-num);
-  font-weight: 600;
-  letter-spacing: -0.02em;
+  font-weight: 700;
+  letter-spacing: -0.03em;
   line-height: 1.1;
 }
 
@@ -887,7 +887,7 @@ button.lab-run {
 
 .progress-bar .fill {
   height: 100%;
-  background: var(--ink-1);
+  background: var(--blue);
   transition: width 0.4s var(--ease);
   animation: pulse 1.4s ease-in-out infinite;
 }
@@ -929,7 +929,7 @@ button.lab-run {
 .segmented button.active {
   background: var(--paper-0);
   color: var(--text-primary);
-  box-shadow: 0 0 0 1px var(--rule-strong);
+  box-shadow: 0 0 0 2px var(--outline);
 }
 
 .lab-tabs {
@@ -955,7 +955,7 @@ button.lab-run {
 
 .lab-tab.active {
   color: var(--text-primary);
-  border-bottom-color: var(--signal);
+  border-bottom-color: var(--blue);
 }
 
 /* ---- Toast: a ruled slip, not a pill ---- */
@@ -966,7 +966,7 @@ button.lab-run {
   left: 50%;
   transform: translateX(-50%);
   background: var(--ink-1);
-  color: var(--paper-0);
+  color: #fff;
   padding: 9px 16px;
   border-radius: var(--r-2);
   font-size: var(--t-body);
@@ -1019,7 +1019,8 @@ button.lab-run {
   display: flex;
   gap: 0;
   background: var(--paper-0);
-  border: 1px solid var(--ink-1);
+  border: 2px solid var(--outline);
+  box-shadow: var(--lift-sm);
   border-radius: var(--r-2);
 }
 
@@ -1039,9 +1040,9 @@ button.lab-run {
 
 .stat-chip b {
   color: var(--text-primary);
-  font-family: var(--font-display);
+  font-family: var(--font-data);
   font-size: var(--t-h3);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .stat-chip.attn {
@@ -1057,7 +1058,7 @@ button.lab-run {
   width: 340px;
   overflow-y: auto;
   background: var(--paper-1);
-  border-left: 1px solid var(--ink-1);
+  border-left: 2px solid var(--outline);
   padding: 56px 20px 20px;
   z-index: 15;
   animation: slideIn var(--dur-2) var(--ease);
@@ -1094,7 +1095,7 @@ button.lab-run {
 
 .dept-section h4 {
   padding-bottom: 6px;
-  border-bottom: 1px solid var(--ink-1);
+  border-bottom: 2px solid var(--outline);
   margin-bottom: 2px;
 }
 
@@ -1260,7 +1261,7 @@ button.lab-run {
   font-size: var(--t-h3);
   margin: 26px 0 8px;
   padding-bottom: 6px;
-  border-bottom: 1px solid var(--ink-1);
+  border-bottom: 2px solid var(--outline);
 }
 
 .settings-section h3:first-child {
@@ -1399,8 +1400,8 @@ button.lab-run {
   cursor: pointer;
 }
 .lab-run.sel {
-  background: var(--paper-2);
-  box-shadow: inset 2px 0 0 var(--signal);
+  background: var(--blue-wash);
+  box-shadow: inset 3px 0 0 var(--blue);
 }
 .lab-trace {
   border-left: 2px solid var(--rule-strong);
@@ -1462,5 +1463,524 @@ button.lab-run {
   }
   .dept-panel {
     width: 300px;
+  }
+}
+
+/* ================================================================
+   6. PIXEL WORKSHOP: shell additions, rooms, chat, project intelligence
+   ================================================================ */
+
+.nav-label {
+  margin: 14px 12px 4px;
+  font-size: var(--t-micro);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--text-tertiary);
+}
+.nav-spacer {
+  flex: 1;
+}
+.nav-sprite {
+  flex-shrink: 0;
+  image-rendering: pixelated;
+}
+.nav-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nav-item.separated {
+  margin-top: 6px;
+  border-top: 2px solid var(--outline);
+  border-radius: 0;
+  padding-top: 10px;
+}
+.nav-live {
+  width: 7px;
+  height: 7px;
+  background: var(--st-ok);
+  border: 1px solid var(--outline);
+  animation: blink 1.2s steps(2, jump-none) infinite;
+}
+.nav-badge {
+  min-width: 18px;
+  padding: 0 4px;
+  text-align: center;
+  font-family: var(--font-data);
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff;
+  background: var(--signal);
+  border: 2px solid var(--outline);
+}
+@keyframes blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+.tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 5px;
+  font-family: var(--font-data);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--ink-2);
+  border: 1px solid var(--rule-strong);
+  background: var(--paper-2);
+}
+.tag.warn {
+  color: var(--st-warn);
+  border-color: var(--st-warn);
+  background: var(--st-warn-wash);
+}
+.tag.ok {
+  color: var(--st-ok);
+  border-color: var(--st-ok);
+  background: var(--st-ok-wash);
+}
+.muted {
+  color: var(--text-tertiary);
+  font-size: var(--t-small);
+}
+.chip-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.chip {
+  font-family: var(--font-data);
+  font-size: 11px;
+  padding: 1px 6px;
+  background: var(--paper-2);
+  border: 1px solid var(--rule);
+}
+code {
+  font-family: var(--font-data);
+  font-size: 0.92em;
+}
+
+/* ---- Room ---- */
+
+.room {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.room-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 28px 14px;
+  background: var(--paper-0);
+  border-bottom: 2px solid var(--outline);
+  position: relative;
+}
+/* the room colour as a pixel band along the top edge */
+.room-head::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 6px;
+  background: repeating-linear-gradient(90deg, var(--room) 0 12px, transparent 12px 16px);
+}
+.room-sprite {
+  flex-shrink: 0;
+  margin-top: 6px;
+}
+.room-title {
+  flex: 1;
+  min-width: 0;
+  margin-top: 6px;
+}
+.room-title h1 {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+.room-title p {
+  font-size: var(--t-body);
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+.room-project {
+  display: grid;
+  gap: 3px;
+  min-width: 220px;
+  margin-top: 6px;
+}
+.room-tabs {
+  display: flex;
+  gap: 0;
+  padding: 0 28px;
+  background: var(--paper-0);
+  border-bottom: 1px solid var(--rule-strong);
+}
+.room-tab {
+  padding: 9px 14px;
+  font-size: var(--t-body);
+  font-weight: 600;
+  color: var(--text-secondary);
+  border-bottom: 3px solid transparent;
+  margin-bottom: -1px;
+  transition: color var(--dur-1) var(--ease), background var(--dur-1) var(--ease);
+}
+.room-tab:hover {
+  color: var(--text-primary);
+  background: var(--paper-1);
+}
+.room-tab.active {
+  color: var(--text-primary);
+  border-bottom-color: var(--blue);
+  font-weight: 700;
+}
+.room-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+.room-body > .view {
+  flex: none;
+  overflow: visible;
+}
+.room-body.full {
+  overflow: hidden;
+}
+.room-body.full > .view {
+  flex: 1;
+  overflow-y: auto;
+}
+.view-header {
+  /* inside a room the room header already names the place */
+  margin-top: 0;
+}
+.home {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.home-tabs {
+  padding-top: 38px; /* clears the macOS traffic lights */
+}
+.home-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.home-body > .view {
+  flex: 1;
+}
+
+/* ---- Chat ---- */
+
+.chat {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  max-width: 980px;
+  width: 100%;
+  margin: 0 auto;
+}
+.chat-log {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px 28px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.chat-empty {
+  margin: auto;
+  max-width: 520px;
+  text-align: center;
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+  color: var(--text-secondary);
+}
+.chat-suggest {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+}
+.msg {
+  display: grid;
+  gap: 4px;
+  max-width: 100%;
+}
+.msg-who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--t-small);
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+.msg-dept,
+.msg-model {
+  font-family: var(--font-data);
+  font-size: 10.5px;
+  font-weight: 500;
+  padding: 0 5px;
+  border: 1px solid var(--rule-strong);
+  color: var(--ink-2);
+  background: var(--paper-2);
+}
+.msg-dept {
+  border-color: var(--room, var(--blue));
+  color: var(--ink-1);
+}
+.msg-body {
+  padding: 10px 14px;
+  background: var(--paper-0);
+  border: 1px solid var(--rule-strong);
+  line-height: 1.55;
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+.msg.user .msg-body {
+  background: var(--blue-wash);
+  border: 2px solid var(--outline);
+  white-space: pre-wrap;
+  align-self: end;
+  box-shadow: var(--lift-sm);
+}
+.msg.user {
+  justify-items: end;
+}
+.msg.user .msg-body {
+  max-width: 78%;
+}
+.msg.assistant.failed .msg-body {
+  border-color: var(--st-bad);
+  background: var(--st-bad-wash);
+}
+.msg-fail {
+  font-size: var(--t-micro);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--st-bad);
+  margin-bottom: 4px;
+}
+.msg-body.working {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-secondary);
+  font-family: var(--font-data);
+  font-size: var(--t-small);
+}
+.pixel-dots {
+  display: inline-flex;
+  gap: 3px;
+}
+.pixel-dots i {
+  width: 6px;
+  height: 6px;
+  background: var(--blue);
+  animation: blink 0.9s steps(2, jump-none) infinite;
+}
+.pixel-dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.pixel-dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+.msg-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.msg-usage {
+  font-family: var(--font-data);
+  font-size: 10.5px;
+  color: var(--text-tertiary);
+  flex: 1;
+}
+.msg-task {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.route-detail {
+  border: 1px dashed var(--rule-strong);
+  background: var(--paper-1);
+  padding: 10px 12px;
+  font-size: var(--t-small);
+}
+.route-detail dl {
+  display: grid;
+  grid-template-columns: 80px 1fr;
+  gap: 6px 12px;
+}
+.route-detail dt {
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+.route-detail dd {
+  margin: 0;
+}
+.route-bad {
+  color: var(--st-bad);
+}
+.route-note {
+  margin-top: 8px;
+  color: var(--text-secondary);
+}
+.chat-composer {
+  padding: 8px 28px 16px;
+  display: grid;
+  gap: 6px;
+  border-top: 1px solid var(--rule);
+  background: var(--paper-1);
+}
+.chat-input-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+.chat-input-row textarea {
+  min-height: 54px;
+  resize: none;
+  border: 2px solid var(--outline);
+  background: var(--paper-0);
+}
+.chat-input-row .btn {
+  align-self: flex-end;
+  height: 36px;
+}
+.route-preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  font-size: var(--t-small);
+  color: var(--text-secondary);
+  padding: 4px 0;
+}
+.route-preview b {
+  color: var(--text-primary);
+}
+.chat-meta {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.chat-model {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--t-small);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.chat-model select {
+  width: auto;
+  max-width: 380px;
+  padding: 2px 8px;
+}
+.chat-hint {
+  font-size: var(--t-small);
+  color: var(--text-tertiary);
+}
+.md p {
+  margin: 0 0 8px;
+}
+.md p:last-child {
+  margin-bottom: 0;
+}
+.md h4 {
+  font-size: var(--t-body);
+  font-weight: 800;
+  margin: 12px 0 4px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--blue-strong);
+}
+.md h4:first-child {
+  margin-top: 0;
+}
+.md ul,
+.md ol {
+  margin: 0 0 8px 20px;
+}
+.md li {
+  margin: 2px 0;
+}
+.md pre {
+  background: var(--paper-2);
+  border: 1px solid var(--rule-strong);
+  padding: 8px 10px;
+  font-family: var(--font-data);
+  font-size: 12px;
+  overflow-x: auto;
+  margin: 6px 0;
+}
+.md code {
+  background: var(--paper-2);
+  padding: 0 3px;
+}
+
+/* ---- Project intelligence ---- */
+
+.intel-loading {
+  padding: 30px;
+  color: var(--text-secondary);
+}
+.intel-bar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+.readonly-note {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: var(--t-small);
+  background: var(--st-ok-wash);
+  border: 1px solid var(--st-ok);
+  color: var(--ink-1);
+}
+.evidence-legend {
+  font-size: var(--t-small);
+  color: var(--text-secondary);
+  padding: 8px 12px;
+  margin-bottom: 14px;
+  border-left: 3px solid var(--blue);
+  background: var(--blue-wash);
+}
+.evidence-legend .eyebrow {
+  display: block;
+  color: var(--blue-strong);
+  margin-bottom: 2px;
+}
+.intel-filters {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-live,
+  .pixel-dots i {
+    animation: none;
   }
 }

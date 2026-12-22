@@ -42,45 +42,27 @@ export function getLabelTexture(name: string, color: string): THREE.CanvasTextur
   c.height = 128;
   const ctx = c.getContext("2d")!;
   ctx.clearRect(0, 0, 512, 128);
-  // pill background
-  ctx.fillStyle = "rgba(12, 12, 18, 0.82)";
-  roundRect(ctx, 56, 28, 400, 72, 36);
-  ctx.fill();
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 3;
-  roundRect(ctx, 56, 28, 400, 72, 36);
-  ctx.stroke();
-  // dot
+  // pixel plate: white face, hard ink outline, department colour block, text shrunk to fit
+  ctx.fillStyle = "#151922";
+  ctx.fillRect(20, 30, 480, 76); // hard offset shadow
+  ctx.fillStyle = "#151922";
+  ctx.fillRect(12, 22, 480, 76); // outline
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(16, 26, 472, 68);
   ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.arc(100, 64, 10, 0, Math.PI * 2);
-  ctx.fill();
-  // text
-  ctx.fillStyle = "#f2f0ea";
-  ctx.font = "600 34px -apple-system, 'Helvetica Neue', sans-serif";
+  ctx.fillRect(16, 26, 34, 68);
+  ctx.fillStyle = "#151922";
   ctx.textBaseline = "middle";
-  ctx.fillText(name, 126, 66);
+  let size = 36;
+  do {
+    ctx.font = `700 ${size}px -apple-system, 'Helvetica Neue', sans-serif`;
+    size -= 2;
+  } while (ctx.measureText(name).width > 410 && size > 16);
+  ctx.fillText(name, 64, 62);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   labelTextures[name] = tex;
   return tex;
-}
-
-function roundRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number
-) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
 }
 
 // ---------- materials ----------

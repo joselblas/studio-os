@@ -12,6 +12,7 @@ interface Props {
   selectedDept: string | null;
   setSelectedDept: (d: string | null) => void;
   openLab?: () => void;
+  enterRoom?: (id: string) => void;
   selectedAgent: string | null;
   setSelectedAgent: (a: string | null) => void;
   onReload: () => void;
@@ -184,11 +185,12 @@ export function StudioView(props: Props) {
             <span className="dot" style={{ width: 10, height: 10, borderRadius: 5, background: dept.color, display: "inline-block" }} />
             {dept.name}
           </h3>
-          {dept.id === "ai" && props.openLab && (
-            <button className="btn primary small" style={{ marginBottom: 10 }} onClick={props.openLab}>
-              Open AI Model TestSuite
+          {props.enterRoom && (
+            <button className="btn primary small" style={{ margin: "8px 0 4px" }} onClick={() => props.enterRoom!(dept.id)}>
+              Enter {dept.name}
             </button>
           )}
+          <div style={{ color: "var(--text-dim)", fontSize: 12.5 }}>{dept.scope}</div>
           <div className="dept-section">
             <h4>Projects ({deptProjects.length})</h4>
             {deptProjects.length === 0 && (

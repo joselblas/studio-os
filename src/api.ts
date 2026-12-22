@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { Bootstrap } from "./types";
+import type { Bootstrap, ChatMessage, ChatModels, ChatRoute, ChatThread, ProjectIntel } from "./types";
 import type { AgentSession } from "./workspace-contract";
 
 export const api = {
@@ -101,6 +101,17 @@ export const api = {
   labRun: (models: string[], scenarios: string[], reps: number) =>
     invoke<string[]>("lab_run", { models, scenarios, reps }),
   labCancel: (runId: string) => invoke("lab_cancel", { runId }),
+  scanProject: (projectId: string) => invoke<any>("scan_project", { projectId }),
+  getProjectIntel: (projectId: string) => invoke<ProjectIntel>("get_project_intel", { projectId }),
+  chatThread: (department: string, projectId: string | null) =>
+    invoke<ChatThread>("chat_thread", { department, projectId }),
+  chatRoutePreview: (department: string, projectId: string | null, text: string, modelOverride: string | null) =>
+    invoke<ChatRoute>("chat_route_preview", { department, projectId, text, modelOverride }),
+  chatModels: () => invoke<ChatModels>("chat_models"),
+  chatSend: (department: string, projectId: string | null, text: string, modelOverride: string | null) =>
+    invoke<{ thread_id: string; user: ChatMessage; assistant: ChatMessage }>("chat_send", { department, projectId, text, modelOverride }),
+  chatMakeTask: (messageId: string, title: string) => invoke<string>("chat_make_task", { messageId, title }),
+
   labReview: (runId: string, verdict: string, comment: string, overrideScore: number | null) =>
     invoke("lab_review", { runId, verdict, comment, overrideScore }),
 };
