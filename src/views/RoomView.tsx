@@ -127,7 +127,7 @@ export function RoomView({ room, data, activeRuns, workingAgentIds, onReload, sh
         {tab === "agents" && (
           <AgentsView data={scoped} activeRuns={scopedRuns} workingAgentIds={workingAgentIds} onReload={onReload} showToast={showToast} />
         )}
-        {tab === "activity" && <ControlRoomView data={scoped} activeRuns={scopedRuns} onReload={onReload} showToast={showToast} />}
+        {tab === "activity" && <ControlRoomView embedded data={scoped} activeRuns={scopedRuns} onReload={onReload} showToast={showToast} />}
         {tab === "clients" && <ClientsView data={data} onReload={onReload} showToast={showToast} />}
         {tab === "ideas" && <IdeasView data={data} onReload={onReload} showToast={showToast} />}
         {tab === "lab" && <LabView showToast={showToast} />}

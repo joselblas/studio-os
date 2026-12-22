@@ -644,11 +644,14 @@ pub fn run_agent_task(
         ),
     };
 
+    let provider = provider_from_settings(&|key: &str| db::get_setting(&conn, key));
+    // Store what actually runs: 'live' for a real provider, legacy 'simulated' for the dry run.
+    let mode = if provider.kind() == "live" { "live" } else { "simulated" };
     let run_id = uid();
     conn.execute(
         "INSERT INTO agent_runs (id, agent_id, task_id, project_id, status, mode, started_at, progress)
-         VALUES (?1, ?2, ?3, ?4, 'running', 'simulated', ?5, 'starting')",
-        params![run_id, agent_id, task_id, project_id, now()],
+         VALUES (?1, ?2, ?3, ?4, 'running', ?5, ?6, 'starting')",
+        params![run_id, agent_id, task_id, project_id, mode, now()],
     )
     .map_err(|e| e.to_string())?;
 
@@ -656,40 +659,10 @@ pub fn run_agent_task(
         .map_err(|e| e.to_string())?;
 
     let autonomy = agent.2;
-    let provider = provider_from_settings(&|key: &str| db::get_setting(&conn, key));
     drop(conn);
 
     spawn_agent_run(app, run_id.clone(), agent_id, task_id, prompt, autonomy, provider);
     Ok(run_id)
-}
-
-#[tauri::command]
-pub fn finish_run(
-    db: State<Db>,
-    run_id: String,
-    status: String,
-    output: Option<String>,
-    tokens_in: Option<i64>,
-    tokens_out: Option<i64>,
-    cost_estimate: Option<f64>,
-    measured: bool,
-) -> Result<(), String> {
-    let conn = db.0.lock().map_err(|e| e.to_string())?;
-    conn.execute(
-        "UPDATE agent_runs SET status = ?1, output = COALESCE(?2, output), tokens_in = COALESCE(?3, tokens_in), tokens_out = COALESCE(?4, tokens_out), cost_estimate = COALESCE(?5, cost_estimate), cost_measured = ?6, finished_at = ?7, progress = 'completed' WHERE id = ?8",
-        params![status, output, tokens_in, tokens_out, cost_estimate, measured as i64, now(), run_id],
-    )
-    .map_err(|e| e.to_string())?;
-
-    // Free the agent when the run reaches a terminal state.
-    let agent_id: Option<String> = conn
-        .query_row("SELECT agent_id FROM agent_runs WHERE id = ?1", params![run_id], |r| r.get(0))
-        .ok();
-    if let Some(aid) = agent_id {
-        conn.execute("UPDATE agents SET status = 'idle' WHERE id = ?1", params![aid])
-            .map_err(|e| e.to_string())?;
-    }
-    Ok(())
 }
 
 #[tauri::command]

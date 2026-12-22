@@ -75,8 +75,6 @@ export const api = {
   runAgentTask: (agent_id: string, task_id?: string | null, project_id?: string | null) =>
     invoke<string>("run_agent_task", { agent_id, task_id: task_id ?? null, project_id: project_id ?? null }),
 
-  finishRun: (run_id: string, status: string, output?: string | null, tokens_in?: number | null, tokens_out?: number | null, cost_estimate?: number | null, measured?: boolean) =>
-    invoke("finish_run", { run_id, status, output: output ?? null, tokens_in: tokens_in ?? null, tokens_out: tokens_out ?? null, cost_estimate: cost_estimate ?? null, measured: measured ?? false }),
 
   approveRun: (run_id: string, approve: boolean) => invoke("approve_run", { run_id, approve }),
 

@@ -8,31 +8,20 @@ interface Props {
   activeRuns: AgentRun[];
   onReload: () => Promise<void>;
   showToast: (msg: string, error?: boolean) => void;
+  /** Inside a room the room header already names the place. */
+  embedded?: boolean;
 }
 
-function fmtTokens(n: number | null): string {
-  if (n == null) return "—";
-  return n.toLocaleString();
-}
+import { costLabel, isDryRun, runModeLabel, tokensLabel, usageTotals } from "../lib/honesty";
 
-function fmtCost(n: number | null, measured: boolean): string {
-  if (n == null) return "—";
-  return `$${n.toFixed(4)}${measured ? "" : " (est.)"}`;
-}
-
-export function ControlRoomView({ data, activeRuns, onReload, showToast }: Props) {
+export function ControlRoomView({ data, activeRuns, onReload, showToast, embedded }: Props) {
   const stats = useMemo(() => {
     const running = activeRuns.filter((r) => r.status === "running");
     const awaiting = activeRuns.filter((r) => r.status === "awaiting_approval");
-    const doneToday = activeRuns.filter((r) => r.status === "done" || r.status === "approved");
+    const doneToday = activeRuns.filter((r) => (r.status === "done" || r.status === "approved") && !isDryRun(r.mode));
     const failed = activeRuns.filter((r) => r.status === "failed");
-    const totalTokens = activeRuns.reduce(
-      (acc, r) => acc + (r.tokens_in ?? 0) + (r.tokens_out ?? 0),
-      0
-    );
-    const totalCost = activeRuns.reduce((acc, r) => acc + (r.cost_estimate ?? 0), 0);
-    const measuredCost = activeRuns.some((r) => r.cost_measured);
-    return { running, awaiting, doneToday, failed, totalTokens, totalCost, measuredCost };
+    const u = usageTotals(activeRuns);
+    return { running, awaiting, doneToday, failed, totalTokens: u.tokens, totalCost: u.cost, measuredCost: u.costMeasured, dryRuns: u.dryRuns };
   }, [activeRuns]);
 
   const agentName = (id: string) => data.agents.find((a) => a.id === id)?.name ?? id;
@@ -41,12 +30,14 @@ export function ControlRoomView({ data, activeRuns, onReload, showToast }: Props
 
   return (
     <div className="view">
-      <div className="view-header">
-        <div>
-          <div className="view-title">Control Room</div>
-          <div className="view-subtitle">Production monitoring for projects, agents and runs</div>
+      {!embedded && (
+        <div className="view-header">
+          <div>
+            <div className="view-title">Control Room</div>
+            <div className="view-subtitle">Production monitoring for projects, agents and runs</div>
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="stats-row">
         <div className="stat-card">
@@ -66,7 +57,7 @@ export function ControlRoomView({ data, activeRuns, onReload, showToast }: Props
         <div className="stat-card">
           <div className="label">Completed</div>
           <div className="value">{stats.doneToday.length}</div>
-          <div className="hint">done or approved runs</div>
+          <div className="hint">done or approved, dry runs excluded</div>
         </div>
         <div className="stat-card">
           <div className="label">Failed</div>
@@ -77,13 +68,13 @@ export function ControlRoomView({ data, activeRuns, onReload, showToast }: Props
         </div>
         <div className="stat-card">
           <div className="label">Tokens used</div>
-          <div className="value">{fmtTokens(stats.totalTokens)}</div>
-          <div className="hint">{stats.measuredCost ? "measured" : "simulated / estimated — no real spend"}</div>
+          <div className="value">{tokensLabel(stats.totalTokens)}</div>
+          <div className="hint">{stats.totalTokens == null ? "no provider-reported usage" : "provider-reported, dry runs excluded"}</div>
         </div>
         <div className="stat-card">
           <div className="label">Cost</div>
-          <div className="value">{fmtCost(stats.totalCost, stats.measuredCost)}</div>
-          <div className="hint">estimate only unless measured</div>
+          <div className="value">{costLabel(stats.totalCost, stats.measuredCost)}</div>
+          <div className="hint">{stats.totalCost == null ? "no provider-reported cost" : stats.measuredCost ? "provider-reported" : "estimated, not measured"}</div>
         </div>
       </div>
 
@@ -101,7 +92,7 @@ export function ControlRoomView({ data, activeRuns, onReload, showToast }: Props
               <div className="run-item" key={r.id}>
                 <div className="head">
                   <span className={`badge ${r.mode === "live" ? "live" : "sim"}`}>
-                    {r.mode === "live" ? "LIVE" : "SIMULATED"}
+                    {runModeLabel(r.mode)}
                   </span>
                   <strong style={{ fontSize: 13.5 }}>{agentName(r.agent_id)}</strong>
                   <span style={{ color: "var(--text-faint)", fontSize: 12 }}>on {projectName(r.project_id)}</span>
@@ -140,9 +131,9 @@ export function ControlRoomView({ data, activeRuns, onReload, showToast }: Props
                 )}
                 {r.output && <div className="output">{r.output}</div>}
                 <div style={{ display: "flex", gap: 14, marginTop: 8, fontSize: 11.5, color: "var(--text-faint)" }}>
-                  <span>in: {fmtTokens(r.tokens_in)}</span>
-                  <span>out: {fmtTokens(r.tokens_out)}</span>
-                  <span>cost: {fmtCost(r.cost_estimate, r.cost_measured)}</span>
+                  <span>in: {tokensLabel(r.tokens_in)}</span>
+                  <span>out: {tokensLabel(r.tokens_out)}</span>
+                  <span>cost: {costLabel(r.cost_estimate, r.cost_measured)}</span>
                   <span>{r.started_at ? r.started_at.slice(11, 16) : "live"}</span>
                 </div>
               </div>

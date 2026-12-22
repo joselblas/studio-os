@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 pub struct Db(pub Mutex<Connection>);
 
-fn now() -> String {
+pub fn now() -> String {
     chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string()
 }
 

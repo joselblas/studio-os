@@ -35,6 +35,7 @@ pub fn run() {
                 let pid = {
                     let conn = db.0.lock().unwrap();
                     chat::recover_pending(&conn);
+                    agents::recover_interrupted(&conn);
                     project_intel::ensure_cuentacolores(&conn)
                 };
                 if let Some(pid) = pid {
@@ -61,7 +62,6 @@ pub fn run() {
             commands::delete_calendar_event,
             commands::update_setting,
             commands::run_agent_task,
-            commands::finish_run,
             commands::approve_run,
             commands::set_agent_status,
             commands::set_agent_autonomy,

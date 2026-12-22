@@ -31,7 +31,7 @@ pub fn usage_summary(db: State<Db>) -> Result<Value, String> {
     let c = db.0.lock().map_err(|e| e.to_string())?;
     let agent = c
         .query_row(
-            "SELECT COUNT(*), COALESCE(SUM(tokens_in),0), COALESCE(SUM(tokens_out),0), COALESCE(SUM(cost_estimate),0.0),
+            "SELECT COUNT(*), COALESCE(SUM(CASE WHEN mode='live' THEN tokens_in END),0), COALESCE(SUM(CASE WHEN mode='live' THEN tokens_out END),0), COALESCE(SUM(CASE WHEN mode='live' THEN cost_estimate END),0.0),
                     COALESCE(SUM(CASE WHEN cost_measured=1 THEN 1 ELSE 0 END),0), COALESCE(SUM(CASE WHEN mode='simulated' THEN 1 ELSE 0 END),0)
              FROM agent_runs WHERE is_sample = 0",
             [],
@@ -57,8 +57,8 @@ pub fn usage_summary(db: State<Db>) -> Result<Value, String> {
         "agent_runs": {
             "runs": agent.0, "simulated_runs": agent.5, "tokens_in": agent.1, "tokens_out": agent.2,
             "cost": agent.3,
-            "cost_source": if agent.0 == 0 { "unavailable" } else if agent.4 == agent.0 { "provider-reported" } else if agent.4 == 0 { "estimated" } else { "mixed: some provider-reported, some estimated" },
-            "token_source": if agent.0 == 0 { "unavailable" } else if agent.5 == agent.0 { "simulated (no real model call)" } else { "provider-reported or simulated, see run mode" },
+            "cost_source": if agent.0 == agent.5 { "unavailable (dry runs only, no model called)" } else if agent.3 == 0.0 { "unavailable (no run reported a cost)" } else if agent.4 > 0 { "provider-reported where measured; older runs used a flat estimate" } else { "estimate from a flat rate (older runs), not measured" },
+            "token_source": if agent.0 == 0 { "unavailable" } else if agent.5 == agent.0 { "unavailable (dry runs call no model)" } else { "provider-reported for live runs; dry runs excluded" },
         },
         "lab_runs": {
             "runs": lab.0, "runtime_ms": lab.1, "runtime_source": "measured",

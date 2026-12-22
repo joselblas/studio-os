@@ -94,9 +94,8 @@ export default function App() {
       const u = ev.payload;
       setLiveRuns((prev) => ({ ...prev, [u.run_id]: u }));
       if (["done", "awaiting_approval", "failed", "approved", "rejected"].includes(u.status)) {
-        // Persist terminal state, then drop from live map.
-        api
-          .finishRun(u.run_id, u.status, u.output, u.tokens_in, u.tokens_out, u.cost_estimate, u.mode === "live")
+        // Rust has already written the terminal state; this only drops the live entry and refetches.
+        Promise.resolve()
           .then(() => {
             setLiveRuns((prev) => {
               const next = { ...prev };

@@ -79,7 +79,7 @@ pub struct AgentRun {
     pub task_id: Option<String>,
     pub project_id: Option<String>,
     pub status: String, // running | awaiting_approval | approved | rejected | done | failed
-    pub mode: String,   // simulated | live
+    pub mode: String,   // simulated (dry run, no model called) | live
     pub started_at: String,
     pub finished_at: Option<String>,
     pub tokens_in: Option<i64>,

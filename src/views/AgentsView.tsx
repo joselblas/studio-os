@@ -59,7 +59,7 @@ export function AgentsView({ data, activeRuns, workingAgentIds, onReload, showTo
                   {AUTONOMY_LABEL[agent.autonomy_level]}
                 </span>
                 <span className={`badge ${agent.provider === "simulation" ? "sim" : "live"}`}>
-                  {agent.provider === "simulation" ? "simulated" : "live"}
+                  {agent.provider === "simulation" ? "DRY RUN" : "live"}
                 </span>
               </div>
 
