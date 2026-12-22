@@ -103,7 +103,11 @@ pub fn redact(text: &str) -> String {
     text.split_inclusive(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
         .map(|w| {
             let core: String = w.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').collect();
-            let tokenish = core.len() >= 24 && core.chars().any(|c| c.is_ascii_digit()) && core.chars().any(|c| c.is_ascii_alphabetic());
+            let mixed = core.chars().any(|c| c.is_ascii_digit()) && core.chars().any(|c| c.is_ascii_alphabetic());
+            // Asset and file ids such as cc_part_hair_fringe_03 are lowercase words joined by underscores: not secrets.
+            let identifier = core.contains('_') && core.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+            let known_prefix = ["sk-", "sk_", "ghp_", "gho_", "hf_", "xox", "AKIA"].iter().any(|p| core.starts_with(p));
+            let tokenish = (core.len() >= 24 && mixed && !identifier) || (known_prefix && core.len() >= 16);
             if tokenish { w.replace(&core, "[redacted]") } else { w.to_string() }
         })
         .collect()
@@ -1001,6 +1005,10 @@ mod tests {
         let r = redact("token b9c4adfb9814b170eeaae176 and word, plus normal-text and 1234");
         assert!(!r.contains("b9c4adfb9814b170eeaae176"));
         assert!(r.contains("normal-text") && r.contains("1234"));
+        // asset ids are kept, prefixed keys are not
+        let r = redact("cc_part_hair_fringe_wavy_mohawk2 approved; key sk-abcdefghijklmnop1234");
+        assert!(r.contains("cc_part_hair_fringe_wavy_mohawk2"));
+        assert!(!r.contains("sk-abcdefghijklmnop1234"));
     }
 
     #[test]
