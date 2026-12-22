@@ -487,6 +487,10 @@ pub fn spawn_background(app: tauri::AppHandle) {
 
 /// Executor candidates in policy order (strongest first). The order is a policy, not a measurement:
 /// no executor has a benchmark yet, and the explanation says so.
+pub fn work_only_options(conn: &Connection) -> Vec<Value> {
+    candidates(conn).into_iter().map(|(m, label, billed)| json!({"model": m, "label": label, "billed": billed})).collect()
+}
+
 fn candidates(conn: &Connection) -> Vec<(String, String, bool)> {
     let mut v = vec![];
     for def in EXECUTORS {
@@ -658,6 +662,18 @@ mod tests {
         // an untested one is not
         c.execute("UPDATE capabilities SET level = 'installed' WHERE id = 'provider:lemonade'", []).unwrap();
         assert!(executor_choice(&c, &hard(false)).is_none());
+    }
+
+    #[test]
+    fn only_allowed_and_checked_executors_are_offered_for_work() {
+        let c = conn();
+        cap(&c, "exec:codex", "agent-runtime", "Codex CLI", "tested");
+        assert!(work_only_options(&c).is_empty(), "not allowed yet");
+        db::set_setting(&c, "executor_allowed:exec:codex", "1");
+        let o = work_only_options(&c);
+        assert_eq!(o.len(), 1);
+        assert_eq!(o[0]["model"], "codex/default");
+        assert_eq!(o[0]["billed"], true);
     }
 
     #[test]

@@ -159,6 +159,7 @@ export interface ChatThread {
 
 export interface ChatModels {
   eligible: { model: string; locality: string; free: boolean; mean_score: number | null; scored_runs: number }[];
+  work_only?: { model: string; label: string; billed: boolean }[];
   allow_paid: boolean;
 }
 

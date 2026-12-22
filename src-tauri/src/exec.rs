@@ -406,8 +406,8 @@ pub fn work_intent(conn: &Connection, route: &Value, text: &str) -> Option<(&'st
 }
 
 /// Starts a playbook from chat. Same path as the Work tab, so the same checks and review apply.
-pub fn start_from_chat(app: &tauri::AppHandle, playbook_id: &str, project_id: Option<String>, request: String) -> Result<Value, String> {
-    exec_start(app.clone(), app.state::<Db>(), playbook_id.to_string(), project_id, request, None)
+pub fn start_from_chat(app: &tauri::AppHandle, playbook_id: &str, project_id: Option<String>, request: String, model: Option<String>) -> Result<Value, String> {
+    exec_start(app.clone(), app.state::<Db>(), playbook_id.to_string(), project_id, request, model)
 }
 
 pub fn playbook_title(id: &str) -> &'static str {

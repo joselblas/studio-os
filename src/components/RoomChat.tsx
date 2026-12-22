@@ -154,6 +154,15 @@ export function RoomChat({ department, projectId, projectName, suggestions, show
                   {m.model} ({m.locality === "local" ? "local" : "remote: context leaves this machine"}{m.mean_score != null ? `, score ${m.mean_score.toFixed(0)}` : ""})
                 </option>
               ))}
+              {models?.work_only && models.work_only.length > 0 && (
+                <optgroup label="For recorded work only (context leaves this machine)">
+                  {models.work_only.map((m) => (
+                    <option key={m.model} value={m.model}>
+                      {m.label}{m.billed ? " (uses your account)" : " (remote, free)"}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
           </label>
           <span className="chat-hint">

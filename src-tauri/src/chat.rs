@@ -561,6 +561,7 @@ pub fn chat_models(db: State<Db>) -> Result<Value, String> {
     Ok(json!({
         "eligible": model_candidates(&conn).iter().map(|c| json!({"model": c.model_ref, "locality": c.locality, "free": c.free, "mean_score": c.mean_score, "scored_runs": c.runs})).collect::<Vec<_>>(),
         "allow_paid": db::get_setting(&conn, "chat_allow_paid").as_deref() == Some("1"),
+        "work_only": crate::office::work_only_options(&conn),
     }))
 }
 
@@ -612,6 +613,9 @@ pub fn chat_send(app: tauri::AppHandle, db: State<Db>, department: String, proje
         return Err("empty message".into());
     }
     let conn = db.0.lock().map_err(|e| e.to_string())?;
+    // Executors and remote providers picked in the model list are for recorded work only; chat answers stay on benchmarked models.
+    let work_model = model_override.clone().filter(|m| crate::office::work_only_options(&conn).iter().any(|o| o["model"] == m.as_str()));
+    let model_override = if work_model.is_some() { None } else { model_override };
     let thread_id = ensure_thread(&conn, &department, project_id.as_deref())?;
     let route = build_route(&conn, &department, project_id.as_deref(), &text, model_override.as_deref());
     // A clear work request starts a real execution instead of a chat answer.
@@ -620,7 +624,7 @@ pub fn chat_send(app: tauri::AppHandle, db: State<Db>, department: String, proje
         let t = now();
         conn.execute("INSERT INTO chat_messages (id, thread_id, role, content, created_at) VALUES (?1,?2,'user',?3,?4)", params![uid_msg, thread_id, text, t]).map_err(|e| e.to_string())?;
         drop(conn);
-        let started = crate::exec::start_from_chat(&app, pb, pid.clone(), request);
+        let started = crate::exec::start_from_chat(&app, pb, pid.clone(), request, work_model.clone());
         let owner_dept = route["owner_department"].as_str().unwrap_or("").to_string();
         let lead = db.0.lock().ok().and_then(|c| c.query_row("SELECT name FROM agents WHERE lead_of = ?1", [owner_dept], |r| r.get::<_, String>(0)).ok()).unwrap_or_else(|| "The room lead".into());
         let (status, content, work) = match &started {
