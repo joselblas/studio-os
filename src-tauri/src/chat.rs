@@ -497,7 +497,11 @@ pub fn chat_send(app: tauri::AppHandle, db: State<Db>, department: String, proje
 }
 
 fn emit(app: &tauri::AppHandle, thread_id: &str, message_id: &str, status: &str, progress: &str) {
-    let _ = app.emit("chat://update", json!({"thread_id": thread_id, "message_id": message_id, "status": status, "progress": progress}));
+    // The department lets the studio stage show which room is answering.
+    let department: Option<String> = app.state::<Db>().0.lock().ok().and_then(|c| {
+        c.query_row("SELECT department FROM chat_threads WHERE id = ?1", [thread_id], |r| r.get(0)).ok()
+    });
+    let _ = app.emit("chat://update", json!({"thread_id": thread_id, "message_id": message_id, "status": status, "progress": progress, "department": department}));
 }
 
 fn finish(app: &tauri::AppHandle, thread_id: &str, aid: &str, status: &str, content: &str, route: &Value, model: Option<&str>, usage: (Option<i64>, Option<i64>, Option<f64>), wall_ms: i64, error: Option<&str>) {

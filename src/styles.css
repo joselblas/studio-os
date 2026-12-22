@@ -1984,3 +1984,29 @@ code {
     animation: none;
   }
 }
+
+/* ---- Room transition: a stepped, pixel-style reveal ---- */
+.room-head,
+.room-tabs,
+.room-body {
+  animation: room-in 220ms steps(5, end) both;
+}
+.room-tabs {
+  animation-delay: 40ms;
+}
+.room-body {
+  animation-delay: 80ms;
+}
+@keyframes room-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .room-head,
+  .room-tabs,
+  .room-body {
+    animation: none;
+  }
+}

@@ -79,6 +79,10 @@ export function StudioView(props: Props) {
     }
   }, [data.agents, workingAgentIds]);
 
+  useEffect(() => {
+    sceneRef.current?.setActiveDepartments(activeDepartments);
+  }, [activeDepartments]);
+
   const dept = selectedDept ? DEPT_MAP[selectedDept] : null;
   const agent = selectedAgent ? data.agents.find((a) => a.id === selectedAgent) : null;
 
@@ -88,7 +92,7 @@ export function StudioView(props: Props) {
     ? data.tasks.filter((t) => deptProjects.some((p) => p.id === t.project_id))
     : [];
 
-  const runningCount = data.runs.filter((r) => r.status === "running").length + workingAgentIds.size;
+  const runningCount = workingAgentIds.size;
   const activeCount = data.projects.filter((p) => p.status === "active").length;
   const pendingApprovals = data.runs.filter((r) => r.status === "awaiting_approval").length;
 

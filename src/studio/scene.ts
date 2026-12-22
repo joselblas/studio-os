@@ -25,6 +25,7 @@ export interface StudioSceneHandle {
   focusDepartment: (deptId: string | null) => void;
   setAgentWorking: (agentId: string, working: boolean) => void;
   setSelectedDepartment: (deptId: string | null) => void;
+  setActiveDepartments: (ids: string[]) => void;
 }
 
 interface RoomState {
@@ -39,6 +40,7 @@ interface RoomState {
 
 interface AgentState {
   agentId: string;
+  deptId: string;
   rig: AgentRig;
   baseY: number;
 }
@@ -283,7 +285,7 @@ export function createStudioScene(
       }
     });
 
-    agentStates.push({ agentId: agent.id, rig, baseY: 0.12 });
+    agentStates.push({ agentId: agent.id, deptId: dept.id, rig, baseY: 0.12 });
   }
 
   // ---------- selection ring ----------
@@ -382,13 +384,15 @@ export function createStudioScene(
   let elapsed = 0;
   let raf = 0;
   let activeSet = new Set(opts.activeDepartments);
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
   function animate() {
     raf = requestAnimationFrame(animate);
     const now = performance.now();
     const dt = Math.min(0.1, (now - lastTime) / 1000);
     lastTime = now;
-    elapsed += dt;
+    // Reduced motion: the clock stops, so working agents keep a static halo but nothing loops.
+    if (!reduceMotion.matches) elapsed += dt;
     const t = elapsed;
 
     // agents idle / working
@@ -410,10 +414,14 @@ export function createStudioScene(
       rig.head.rotation.y = Math.sin(t * 0.7 + rig.phase) * 0.25;
     }
 
-    // screen flicker
+    // screen flicker; screens in a room with a working agent burn brighter and faster
+    const busyRooms = new Set(agentStates.filter((a) => a.rig.working).map((a) => a.deptId));
     for (const room of rooms) {
+      const busy = busyRooms.has(room.deptId);
       room.screens.forEach((mat, i) => {
-        mat.emissiveIntensity = 0.5 + Math.abs(Math.sin(t * (2.2 + i * 0.7) + i)) * 0.22;
+        mat.emissiveIntensity = busy
+          ? 0.85 + Math.abs(Math.sin(t * (6 + i * 1.3) + i)) * 0.35
+          : 0.5 + Math.abs(Math.sin(t * (2.2 + i * 0.7) + i)) * 0.22;
       });
       // hover / selection glow on inlay
       const target =
@@ -421,7 +429,7 @@ export function createStudioScene(
       room.inlayMat.emissiveIntensity += (target - room.inlayMat.emissiveIntensity) * Math.min(1, dt * 10);
 
       // particles
-      const active = activeSet.has(room.deptId);
+      const active = activeSet.has(room.deptId) || busyRooms.has(room.deptId);
       for (const p of room.particles) {
         p.mesh.visible = active;
         if (!active) continue;
@@ -482,6 +490,9 @@ export function createStudioScene(
     setAgentWorking(agentId, working) {
       const st = agentStates.find((a) => a.agentId === agentId);
       if (st) st.rig.working = working;
+    },
+    setActiveDepartments(ids) {
+      activeSet = new Set(ids);
     },
     setSelectedDepartment(deptId) {
       selectedDept = deptId;

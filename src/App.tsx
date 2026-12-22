@@ -30,6 +30,7 @@ export default function App() {
   const [view, setView] = useState<ViewId>("studio");
   const [data, setData] = useState<Bootstrap | null>(null);
   const [appVersion, setAppVersion] = useState("");
+  const [chatBusy, setChatBusy] = useState<Record<string, string>>({});
   useEffect(() => {
     api.appInfo().then((i) => setAppVersion(i.version)).catch(() => {});
   }, []);
@@ -70,6 +71,22 @@ export default function App() {
       .then((u) => u && showToast(`Update ${u.version} available. See Settings > About.`))
       .catch(() => {});
   }, [data, autoCheck, showToast]);
+
+  // Room chat answers in flight (message id -> room), so the stage and nav show real activity.
+  useEffect(() => {
+    const un = listen<{ message_id: string; status: string; department: string | null }>("chat://update", (ev) => {
+      const u = ev.payload;
+      setChatBusy((prev) => {
+        const next = { ...prev };
+        if (u.status === "pending" && u.department) next[u.message_id] = u.department;
+        else delete next[u.message_id];
+        return next;
+      });
+    });
+    return () => {
+      un.then((f) => f());
+    };
+  }, []);
 
   // Listen for agent run updates from the Rust simulation/provider threads.
   useEffect(() => {
@@ -146,9 +163,12 @@ export default function App() {
     );
   }
 
+  // Agents are "working" when a run is live or when their room's chat is producing an answer.
   const workingAgentIds = new Set(
     activeRuns.filter((r) => r.status === "running").map((r) => r.agent_id)
   );
+  const busyRooms = new Set(Object.values(chatBusy));
+  for (const a of data.agents) if (busyRooms.has(a.department)) workingAgentIds.add(a.id);
 
   return (
     <div className="app">
