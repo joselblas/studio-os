@@ -42,7 +42,10 @@ export function CampaignPanel({ projectId, projects, showToast }: Props) {
   const [busy, setBusy] = useState(false);
   const [tz, setTz] = useState("");
 
-  const loadList = useCallback(() => api.campaignList(projectId).then((l) => { setList(l); setSel((s) => s ?? l[0]?.campaign.id ?? null); }).catch((e) => showToast(String(e), true)), [projectId, showToast]);
+  const [newProject, setNewProject] = useState<string>(projectId ?? "");
+  useEffect(() => { if (!newProject) setNewProject(projectId ?? projects.find((p) => p.department === "clients")?.id ?? projects[0]?.id ?? ""); }, [projectId, projects, newProject]);
+
+  const loadList = useCallback(() => api.campaignList(null).then((l) => { setList(l); setSel((s) => s ?? l[0]?.campaign.id ?? null); }).catch((e) => showToast(String(e), true)), [showToast]);
   const load = useCallback(() => (sel ? api.campaignGet(sel).then((x) => { setD(x); setRoot((r) => r || x.campaign.config.media_root || ""); }).catch((e) => showToast(String(e), true)) : Promise.resolve()), [sel, showToast]);
   useEffect(() => { void loadList(); }, [loadList]);
   useEffect(() => { setD(null); setRoot(""); void load(); }, [sel]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -59,8 +62,6 @@ export function CampaignPanel({ projectId, projects, showToast }: Props) {
     finally { setBusy(false); }
   };
 
-  const project = projects.find((p) => p.id === projectId);
-  if (!projectId || !project) return <div className="view"><div className="empty">Pick a client project in this room to run a campaign.</div></div>;
 
   const c = d?.campaign;
   const phases: any[] = d?.phases ?? [];
@@ -69,18 +70,21 @@ export function CampaignPanel({ projectId, projects, showToast }: Props) {
 
   return (
     <div className="view">
-      <h3 className="res-h">Campaigns for {project.name}</h3>
+      <h3 className="res-h">Campaigns</h3>
       <div className="row" style={{ gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
         {list.map((x) => (
-          <button key={x.campaign.id} className={`btn small ${sel === x.campaign.id ? "primary" : ""}`} onClick={() => setSel(x.campaign.id)}>{x.campaign.title.slice(0, 40)} ({x.campaign.state})</button>
+          <button key={x.campaign.id} className={`btn small ${sel === x.campaign.id ? "primary" : ""}`} onClick={() => setSel(x.campaign.id)}>{x.campaign.title.slice(0, 48)} ({x.campaign.state})</button>
         ))}
       </div>
       <details open={list.length === 0}>
         <summary>New campaign</summary>
+        <select className="input" value={newProject} onChange={(e) => setNewProject(e.target.value)}>
+          {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
         <input className="input" placeholder="Title" value={title} onChange={(e) => setTitle(e.target.value)} />
         <textarea className="input" rows={3} placeholder="Brief: what the campaign must achieve, number of pieces, platforms" value={brief} onChange={(e) => setBrief(e.target.value)} />
         <input className="input" placeholder="Media folder (where the client's videos are)" value={root} onChange={(e) => setRoot(e.target.value)} />
-        <button className="btn primary" disabled={busy || !title.trim()} onClick={async () => { const id = await act(() => api.campaignCreate(projectId, title.trim(), brief.trim(), root.trim() || null), "Campaign created"); if (id) { setSel(id); setTitle(""); setBrief(""); } }}>Create campaign</button>
+        <button className="btn primary" disabled={busy || !title.trim() || !newProject} onClick={async () => { const id = await act(() => api.campaignCreate(newProject || null, title.trim(), brief.trim(), root.trim() || null), "Campaign created"); if (id) { setSel(id); setTitle(""); setBrief(""); } }}>Create campaign</button>
       </details>
 
       {c && (

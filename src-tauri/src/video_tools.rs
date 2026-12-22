@@ -469,6 +469,23 @@ mod tests {
         assert!(r3["not_done"].as_array().unwrap().iter().any(|x| x == "transcription"), "the report says what was not done");
     }
 
+    /// Manual: VIDEO_REAL_ROOT=/path cargo test real_library -- --ignored --nocapture. Read-only on the folder.
+    #[test]
+    #[ignore]
+    fn real_library_timing() {
+        let Ok(root) = std::env::var("VIDEO_REAL_ROOT") else { return };
+        let dir = std::env::temp_dir().join(format!("sos_real_{}", uuid::Uuid::new_v4()));
+        let stop = || false;
+        let (cache, thumbs, root) = (dir.join("c.json"), dir.join("t"), PathBuf::from(root));
+        let o = InvOptions { root: &root, cache: &cache, thumbs: &thumbs, thumb_limit: 80, max_files: 5000, stop: &stop };
+        let t = std::time::Instant::now();
+        let r = inventory(&o).unwrap();
+        eprintln!("first run {:?}: found {} probed {} unreadable {} thumbs {} dups {}", t.elapsed(), r["files_found"], r["probed_now"], r["unreadable"], r["thumbnails"], r["probable_duplicates"].as_array().unwrap().len());
+        let t = std::time::Instant::now();
+        let r2 = inventory(&o).unwrap();
+        eprintln!("second run {:?}: probed {} reused {}", t.elapsed(), r2["probed_now"], r2["reused_from_cache"]);
+    }
+
     #[test]
     fn real_export_qa_measures_and_flags_a_wrong_format() {
         if ffmpeg_bin().is_none() || ffprobe_bin().is_none() {
