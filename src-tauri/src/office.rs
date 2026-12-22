@@ -519,7 +519,27 @@ pub fn executor_choice(conn: &Connection, p: &Profile) -> Option<Choice> {
     if !hard {
         return None;
     }
+    pick(conn, p, false)
+}
+
+/// The benchmark router found no local model that reaches the bar and would ask for approval to go
+/// remote. If a person has already allowed an executor (never in Economy, never for client material),
+/// use it instead of asking again.
+pub fn escalate_to_allowed_executor(conn: &Connection, p: &Profile, needed: &str) -> Option<Choice> {
+    if p.sensitive || mode(conn) == "economy" {
+        return None;
+    }
+    let mut ch = pick(conn, p, true)?;
+    ch.reason = format!("{} No local model reaches the bar for this task ({needed}).", ch.reason);
+    Some(ch)
+}
+
+fn pick(conn: &Connection, p: &Profile, billed_only: bool) -> Option<Choice> {
+    let m = mode(conn);
     let mut c = candidates(conn);
+    if billed_only {
+        c.retain(|x| x.2);
+    }
     if m == "economy" {
         c.retain(|x| !x.2);
     }
@@ -674,6 +694,19 @@ mod tests {
         assert_eq!(o.len(), 1);
         assert_eq!(o[0]["model"], "codex/default");
         assert_eq!(o[0]["billed"], true);
+    }
+
+    #[test]
+    fn a_person_allowed_executor_replaces_a_remote_approval_ask_but_never_for_clients_or_economy() {
+        let c = conn();
+        db::set_setting(&c, "executor_allowed:exec:claude-code", "1");
+        cap(&c, "exec:claude-code", "agent-runtime", "Claude Code", "tested");
+        let p = Profile { complexity: "medium", context_chars: 1000, sensitive: false };
+        let ch = escalate_to_allowed_executor(&c, &p, "x").unwrap();
+        assert_eq!(ch.model.as_deref(), Some("claude-code/default"));
+        assert!(escalate_to_allowed_executor(&c, &Profile { sensitive: true, ..p }, "x").is_none());
+        db::set_setting(&c, "office_mode", "economy");
+        assert!(escalate_to_allowed_executor(&c, &p, "x").is_none());
     }
 
     #[test]

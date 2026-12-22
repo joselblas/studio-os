@@ -151,6 +151,16 @@ pub struct Choice {
 }
 
 pub fn choose_model(conn: &Connection, p: &Profile, forced: Option<&str>) -> Choice {
+    let ch = choose_model_base(conn, p, forced);
+    if forced.is_none() && ch.model.is_none() && ch.approval.is_some() {
+        if let Some(better) = crate::office::escalate_to_allowed_executor(conn, p, "the local benchmark is below the task's bar") {
+            return Choice { considered: ch.considered, ..better };
+        }
+    }
+    ch
+}
+
+fn choose_model_base(conn: &Connection, p: &Profile, forced: Option<&str>) -> Choice {
     let cands = chat::model_candidates(conn);
     let lat = |m: &str| -> Option<f64> {
         conn.query_row("SELECT AVG(wall_ms) FROM lab_runs WHERE model_ref = ?1 AND status = 'completed'", params![m], |r| r.get::<_, Option<f64>>(0)).ok().flatten().map(|ms| ms / 1000.0)
