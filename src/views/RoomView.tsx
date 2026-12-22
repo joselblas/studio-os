@@ -3,6 +3,7 @@ import { DEPT_MAP } from "../studio/departments";
 import type { AgentRun, Bootstrap } from "../types";
 import { PixelSprite } from "../components/PixelSprite";
 import { RoomChat } from "../components/RoomChat";
+import { AiControl } from "../components/AiControl";
 import { ProjectIntelPanel } from "../components/ProjectIntel";
 import { ProjectsView } from "./ProjectsView";
 import { TasksView } from "./TasksView";
@@ -22,7 +23,7 @@ interface Props {
   showToast: (msg: string, error?: boolean) => void;
 }
 
-type Tab = "chat" | "project" | "projects" | "tasks" | "agents" | "activity" | "clients" | "ideas" | "lab" | "sessions";
+type Tab = "chat" | "project" | "projects" | "tasks" | "agents" | "activity" | "clients" | "ideas" | "lab" | "control" | "sessions";
 
 const SUGGESTIONS: Record<string, string[]> = {
   game: ["What is in progress right now?", "What is pending in visual production?", "Summarise the architecture and where DOM and PixiJS meet", "Propose the next three steps for the queue"],
@@ -52,7 +53,7 @@ export function RoomView({ room, data, activeRuns, workingAgentIds, onReload, sh
 
   const tabs: { id: Tab; label: string }[] = useMemo(() => {
     const t: { id: Tab; label: string }[] = [];
-    if (room === "ai") t.push({ id: "lab", label: "Lab" });
+    if (room === "ai") t.push({ id: "lab", label: "Lab" }, { id: "control", label: "Routing" });
     t.push({ id: "chat", label: "Chat" });
     if (hasAdapter) t.push({ id: "project", label: "Project" });
     t.push({ id: "projects", label: "Projects" }, { id: "tasks", label: "Tasks" }, { id: "agents", label: "Agents" }, { id: "activity", label: "Activity" });
@@ -130,6 +131,7 @@ export function RoomView({ room, data, activeRuns, workingAgentIds, onReload, sh
         {tab === "clients" && <ClientsView data={data} onReload={onReload} showToast={showToast} />}
         {tab === "ideas" && <IdeasView data={data} onReload={onReload} showToast={showToast} />}
         {tab === "lab" && <LabView showToast={showToast} />}
+        {tab === "control" && <AiControl showToast={showToast} />}
         {tab === "sessions" && <WorkspaceView onNavigate={() => {}} />}
       </div>
     </div>

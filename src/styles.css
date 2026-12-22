@@ -2010,3 +2010,46 @@ code {
     animation: none;
   }
 }
+
+/* ---- AI Lab routing tab ---- */
+.aic-h {
+  margin: 22px 0 8px;
+  padding-bottom: 6px;
+  border-bottom: 2px solid var(--outline);
+  font-size: var(--t-h3);
+}
+.aic-policy {
+  display: grid;
+  gap: 10px;
+}
+.aic-policy label {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  font-size: var(--t-body);
+}
+.aic-policy input {
+  width: auto;
+  margin-top: 3px;
+  accent-color: var(--blue);
+}
+.aic-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--t-small);
+  background: var(--paper-0);
+  border: 1px solid var(--rule-strong);
+}
+.aic-table th,
+.aic-table td {
+  text-align: left;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--rule);
+}
+.aic-table th {
+  background: var(--paper-2);
+  font-size: var(--t-micro);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-secondary);
+}

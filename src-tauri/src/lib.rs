@@ -82,6 +82,7 @@ pub fn run() {
             chat::chat_thread,
             chat::chat_route_preview,
             chat::chat_models,
+            chat::ai_control,
             chat::chat_send,
             chat::chat_make_task,
         ])

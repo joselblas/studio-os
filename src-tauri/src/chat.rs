@@ -473,6 +473,47 @@ pub fn chat_models(db: State<Db>) -> Result<Value, String> {
     }))
 }
 
+/// Read-only snapshot for the AI Lab control tab: providers, routing policy, measured usage and
+/// the most recent routing decisions. Everything comes from existing tables; nothing is inferred.
+#[tauri::command]
+pub fn ai_control(db: State<Db>) -> Result<Value, String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    let rows = |sql: &str, f: &dyn Fn(&rusqlite::Row) -> rusqlite::Result<Value>| -> Vec<Value> {
+        conn.prepare(sql).and_then(|mut st| st.query_map([], |r| f(r)).map(|it| it.flatten().collect())).unwrap_or_default()
+    };
+    let providers = rows(
+        "SELECT provider, COUNT(*), SUM(CASE WHEN availability IN ('available','listed') AND blocked_reason IS NULL THEN 1 ELSE 0 END),
+                SUM(CASE WHEN last_success IS NOT NULL THEN 1 ELSE 0 END), MAX(locality), MAX(checked_at)
+         FROM lab_models GROUP BY provider ORDER BY provider",
+        &|r| Ok(json!({"provider": r.get::<_, String>(0)?, "models": r.get::<_, i64>(1)?, "usable": r.get::<_, i64>(2)?, "proven": r.get::<_, i64>(3)?, "locality": r.get::<_, String>(4)?, "checked_at": r.get::<_, Option<String>>(5)?})),
+    );
+    let usage = rows(
+        "SELECT IFNULL(model_ref,'(none)'), COUNT(*), SUM(CASE WHEN usage_source='measured' THEN 1 ELSE 0 END),
+                SUM(IFNULL(tokens_in,0)), SUM(IFNULL(tokens_out,0)), SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END), AVG(wall_ms)
+         FROM chat_messages WHERE role='assistant' AND status!='pending' GROUP BY model_ref ORDER BY COUNT(*) DESC",
+        &|r| Ok(json!({"model": r.get::<_, String>(0)?, "answers": r.get::<_, i64>(1)?, "measured": r.get::<_, i64>(2)?, "tokens_in": r.get::<_, i64>(3)?, "tokens_out": r.get::<_, i64>(4)?, "failed": r.get::<_, i64>(5)?, "avg_wall_ms": r.get::<_, Option<f64>>(6)?})),
+    );
+    let recent = rows(
+        "SELECT m.created_at, t.department, m.route, m.model_ref, m.status
+         FROM chat_messages m JOIN chat_threads t ON t.id = m.thread_id
+         WHERE m.role='assistant' AND m.status!='pending' ORDER BY m.created_at DESC LIMIT 12",
+        &|r| {
+            let route: Value = serde_json::from_str(&r.get::<_, Option<String>>(2)?.unwrap_or_default()).unwrap_or(Value::Null);
+            Ok(json!({"at": r.get::<_, String>(0)?, "room": r.get::<_, String>(1)?, "owner": route["owner_department"], "agent": route["agent"]["name"], "intent": route["intent"], "model": r.get::<_, Option<String>>(3)?, "status": r.get::<_, String>(4)?}))
+        },
+    );
+    Ok(json!({
+        "providers": providers,
+        "usage": usage,
+        "recent": recent,
+        "policy": {
+            "allow_paid": db::get_setting(&conn, "chat_allow_paid").as_deref() == Some("1"),
+            "auto_remote": db::get_setting(&conn, "chat_auto_remote").as_deref() == Some("1"),
+        },
+        "eligible": model_candidates(&conn).iter().map(|c| json!({"model": c.model_ref, "locality": c.locality, "free": c.free, "mean_score": c.mean_score, "scored_runs": c.runs})).collect::<Vec<_>>(),
+    }))
+}
+
 #[tauri::command]
 pub fn chat_send(app: tauri::AppHandle, db: State<Db>, department: String, project_id: Option<String>, text: String, model_override: Option<String>) -> Result<Value, String> {
     let text = text.trim().to_string();

@@ -108,6 +108,7 @@ export const api = {
   chatRoutePreview: (department: string, projectId: string | null, text: string, modelOverride: string | null) =>
     invoke<ChatRoute>("chat_route_preview", { department, projectId, text, modelOverride }),
   chatModels: () => invoke<ChatModels>("chat_models"),
+  aiControl: () => invoke<any>("ai_control"),
   chatSend: (department: string, projectId: string | null, text: string, modelOverride: string | null) =>
     invoke<{ thread_id: string; user: ChatMessage; assistant: ChatMessage }>("chat_send", { department, projectId, text, modelOverride }),
   chatMakeTask: (messageId: string, title: string) => invoke<string>("chat_make_task", { messageId, title }),
