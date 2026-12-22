@@ -14,6 +14,11 @@ interface Props {
 
 import { costLabel, isDryRun, runModeLabel, tokensLabel, usageTotals } from "../lib/honesty";
 
+/** A missing figure is shown small and quiet, so it never reads as a headline number. */
+function Na({ v }: { v: string }) {
+  return v === "unavailable" ? <span className="na">unavailable</span> : <>{v}</>;
+}
+
 export function ControlRoomView({ data, activeRuns, onReload, showToast, embedded }: Props) {
   const stats = useMemo(() => {
     const running = activeRuns.filter((r) => r.status === "running");
@@ -68,12 +73,12 @@ export function ControlRoomView({ data, activeRuns, onReload, showToast, embedde
         </div>
         <div className="stat-card">
           <div className="label">Tokens used</div>
-          <div className="value">{tokensLabel(stats.totalTokens)}</div>
+          <div className="value"><Na v={tokensLabel(stats.totalTokens)} /></div>
           <div className="hint">{stats.totalTokens == null ? "no provider-reported usage" : "provider-reported, dry runs excluded"}</div>
         </div>
         <div className="stat-card">
           <div className="label">Cost</div>
-          <div className="value">{costLabel(stats.totalCost, stats.measuredCost)}</div>
+          <div className="value"><Na v={costLabel(stats.totalCost, stats.measuredCost)} /></div>
           <div className="hint">{stats.totalCost == null ? "no provider-reported cost" : stats.measuredCost ? "provider-reported" : "estimated, not measured"}</div>
         </div>
       </div>

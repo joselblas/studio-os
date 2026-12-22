@@ -217,6 +217,12 @@ pub fn bootstrap(db: State<Db>) -> Result<Bootstrap, String> {
             settings.insert(k, v);
         }
     }
+    // The key never reaches the webview: drop it and expose only whether one is set.
+    settings.remove("openai_api_key");
+    settings.insert(
+        "openai_api_key_set".into(),
+        if crate::secrets::get_for_provider("openai_api_key").is_some() { "1" } else { "0" }.into(),
+    );
 
     Ok(Bootstrap {
         projects,
@@ -293,6 +299,9 @@ pub fn update_project(
         idx += 1;
     }
     if let Some(v) = status {
+        if !TASK_STATUSES.contains(&v.as_str()) {
+            return Err(format!("unknown task status: {v}"));
+        }
         sets.push(format!("status = ?{idx}"));
         values.push(Box::new(v));
         idx += 1;
@@ -323,10 +332,25 @@ pub fn update_project(
 #[tauri::command]
 pub fn delete_project(db: State<Db>, id: String) -> Result<(), String> {
     let conn = db.0.lock().map_err(|e| e.to_string())?;
-    conn.execute("DELETE FROM tasks WHERE project_id = ?1", params![id])
-        .map_err(|e| e.to_string())?;
-    conn.execute("DELETE FROM projects WHERE id = ?1", params![id])
-        .map_err(|e| e.to_string())?;
+    remove_or_archive_project(&conn, &id)
+}
+
+pub const TASK_STATUSES: [&str; 5] = ["backlog", "assigned", "running", "review", "done"];
+
+/// A project with history (runs, chat, scans, activity) is archived, not deleted, so records that
+/// point at it stay valid and nothing is lost. An empty project is removed with its tasks.
+pub fn remove_or_archive_project(conn: &rusqlite::Connection, id: &str) -> Result<(), String> {
+    let count = |sql: &str| -> i64 { conn.query_row(sql, params![id], |r| r.get(0)).unwrap_or(0) };
+    let history = count("SELECT COUNT(*) FROM agent_runs WHERE project_id = ?1")
+        + count("SELECT COUNT(*) FROM chat_threads WHERE project_id = ?1")
+        + count("SELECT COUNT(*) FROM project_snapshots WHERE project_id = ?1")
+        + count("SELECT COUNT(*) FROM activity WHERE project_id = ?1");
+    if history > 0 {
+        conn.execute("UPDATE projects SET archived_at = ?2 WHERE id = ?1", params![id, now()]).map_err(|e| e.to_string())?;
+    } else {
+        conn.execute("DELETE FROM tasks WHERE project_id = ?1", params![id]).map_err(|e| e.to_string())?;
+        conn.execute("DELETE FROM projects WHERE id = ?1", params![id]).map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 
@@ -644,7 +668,13 @@ pub fn run_agent_task(
         ),
     };
 
-    let provider = provider_from_settings(&|key: &str| db::get_setting(&conn, key));
+    let provider = provider_from_settings(&|key: &str| {
+        if key == "openai_api_key" {
+            crate::secrets::get_for_provider(key)
+        } else {
+            db::get_setting(&conn, key)
+        }
+    });
     // Store what actually runs: 'live' for a real provider, legacy 'simulated' for the dry run.
     let mode = if provider.kind() == "live" { "live" } else { "simulated" };
     let run_id = uid();
@@ -820,4 +850,39 @@ pub fn get_workspace_sessions(db: State<Db>) -> Result<Vec<AgentSession>, String
     }
 
     Ok(sessions)
+}
+
+#[cfg(test)]
+mod project_tests {
+    use super::*;
+
+    #[test]
+    fn project_with_history_is_archived_and_empty_one_is_deleted() {
+        let c = rusqlite::Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE projects (id TEXT PRIMARY KEY, archived_at TEXT);
+             CREATE TABLE tasks (id TEXT PRIMARY KEY, project_id TEXT);
+             CREATE TABLE agent_runs (id TEXT PRIMARY KEY, project_id TEXT);
+             CREATE TABLE chat_threads (id TEXT PRIMARY KEY, project_id TEXT);
+             CREATE TABLE project_snapshots (id TEXT PRIMARY KEY, project_id TEXT);
+             CREATE TABLE activity (id TEXT PRIMARY KEY, project_id TEXT);
+             INSERT INTO projects (id) VALUES ('hist'), ('empty');
+             INSERT INTO tasks VALUES ('t1','empty');
+             INSERT INTO agent_runs VALUES ('r1','hist');",
+        )
+        .unwrap();
+        remove_or_archive_project(&c, "hist").unwrap();
+        remove_or_archive_project(&c, "empty").unwrap();
+        let arch: Option<String> = c.query_row("SELECT archived_at FROM projects WHERE id='hist'", [], |r| r.get(0)).unwrap();
+        assert!(arch.is_some());
+        let left: i64 = c.query_row("SELECT COUNT(*) FROM projects WHERE id='empty'", [], |r| r.get(0)).unwrap();
+        let tasks: i64 = c.query_row("SELECT COUNT(*) FROM tasks WHERE project_id='empty'", [], |r| r.get(0)).unwrap();
+        assert_eq!((left, tasks), (0, 0));
+    }
+
+    #[test]
+    fn task_statuses_are_a_closed_set() {
+        assert!(TASK_STATUSES.contains(&"review"));
+        assert!(!TASK_STATUSES.contains(&"banana"));
+    }
 }

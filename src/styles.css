@@ -2053,3 +2053,11 @@ code {
   letter-spacing: 0.06em;
   color: var(--text-secondary);
 }
+
+.stat-card .value .na {
+  font-family: var(--font-body);
+  font-size: var(--t-body);
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--text-tertiary);
+}

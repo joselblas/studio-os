@@ -1,6 +1,7 @@
 mod adapters;
 mod agents;
 mod chat;
+mod secrets;
 mod commands;
 mod db;
 mod lab;
@@ -36,6 +37,10 @@ pub fn run() {
                     let conn = db.0.lock().unwrap();
                     chat::recover_pending(&conn);
                     agents::recover_interrupted(&conn);
+                    // Move a legacy plaintext API key into the Keychain; on failure the key stays put.
+                    if let Err(e) = secrets::migrate_plaintext(&conn, &secrets::Keychain) {
+                        eprintln!("secret migration skipped: {e}");
+                    }
                     project_intel::ensure_cuentacolores(&conn)
                 };
                 if let Some(pid) = pid {
@@ -81,6 +86,9 @@ pub fn run() {
             project_intel::get_project_intel,
             chat::chat_thread,
             chat::chat_route_preview,
+            secrets::set_secret,
+            secrets::delete_secret,
+            secrets::secret_status,
             chat::chat_models,
             chat::ai_control,
             chat::chat_send,

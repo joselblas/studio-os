@@ -28,6 +28,7 @@ ureq = { version = "2", features = ["json"] }
 # Vendored and pinned to one ai-core-os commit; see vendor/ai-core/VENDOR.json.
 # Update with: node scripts/sync-ai-core.mjs <path-to-ai-core-os>
 ai-core-contracts = { path = "vendor/ai-core/rust/contracts" }
+keyring = { version = "3", features = ["apple-native"] }
 
 [profile.release]
 codegen-units = 1

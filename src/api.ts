@@ -76,6 +76,8 @@ export const api = {
     invoke<string>("run_agent_task", { agent_id, task_id: task_id ?? null, project_id: project_id ?? null }),
 
 
+  setSecret: (name: string, value: string) => invoke("set_secret", { name, value }),
+  deleteSecret: (name: string) => invoke("delete_secret", { name }),
   approveRun: (run_id: string, approve: boolean) => invoke("approve_run", { run_id, approve }),
 
   setAgentStatus: (agent_id: string, status: string) => invoke("set_agent_status", { agent_id, status }),

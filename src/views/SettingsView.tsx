@@ -148,7 +148,8 @@ function General({ s, save }: { s: Record<string, string>; save: Save }) {
 function Providers({ s, save, showToast }: { s: Record<string, string>; save: Save; showToast: (m: string, e?: boolean) => void }) {
   const [baseUrl, setBaseUrl] = useState(s.openai_base_url ?? "");
   const [model, setModel] = useState(s.openai_model ?? "");
-  const [apiKey, setApiKey] = useState(s.openai_api_key ?? "");
+  const [apiKey, setApiKey] = useState("");
+  const keySet = s.openai_api_key_set === "1";
   const [rayito, setRayito] = useState(s.lab_rayito_url ?? "");
   const [busy, setBusy] = useState<string | null>(null);
   const lab = useLoad(() => api.labOverview());
@@ -171,15 +172,15 @@ function Providers({ s, save, showToast }: { s: Record<string, string>; save: Sa
   return (
     <>
       <h3>Agent provider</h3>
-      <Row title="Provider mode" desc="Simulation runs the built-in mock provider (clearly labelled, no network). Live uses the OpenAI-compatible endpoint below and needs an API key.">
+      <Row title="Provider mode" desc="Dry run uses the built-in mock provider: no model is called, no tokens or cost are recorded, output is labelled. Live uses the OpenAI-compatible endpoint below and needs an API key.">
         <div className="segmented">
           <button className={!live ? "active" : ""} onClick={() => save("provider_mode", "simulation", "Provider mode: simulation")}>
-            Simulation
+            Dry run
           </button>
           <button
             className={live ? "active" : ""}
             onClick={() => {
-              if (!(s.openai_api_key ?? "").trim()) return showToast("Save an API key first, then switch to live", true);
+              if (!keySet) return showToast("Save an API key first, then switch to live", true);
               save("provider_mode", "live", "Provider mode: live");
             }}
           >
@@ -200,16 +201,19 @@ function Providers({ s, save, showToast }: { s: Record<string, string>; save: Sa
           </div>
         </div>
         <div className="field" style={{ margin: 0 }}>
-          <label htmlFor="set-key">API key (stored in plaintext in the local database, on this machine only)</label>
-          <input id="set-key" type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="sk-…" />
+          <label htmlFor="set-key">API key (stored in the macOS Keychain, write-only: it is never shown again) <b>{keySet ? "set" : "not set"}</b></label>
+          <input id="set-key" type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={keySet ? "Enter a new key to replace the stored one" : "sk-..."} autoComplete="off" />
         </div>
         <div>
           <button
             className="btn primary small"
             onClick={async () => {
               await save("openai_base_url", baseUrl);
-              await save("openai_model", model);
-              await save("openai_api_key", apiKey, "Endpoint settings saved");
+              if (apiKey.trim()) {
+                await api.setSecret("openai_api_key", apiKey);
+                setApiKey("");
+              }
+              await save("openai_model", model, "Endpoint settings saved");
             }}
           >
             Save endpoint settings

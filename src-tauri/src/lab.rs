@@ -1170,6 +1170,10 @@ pub fn overview(c: &Connection, state: &LabState, detail: Option<&str>) -> Value
 }
 
 pub fn app_dir_default() -> PathBuf {
+    // Same override as the database location, so a copy-based test never touches live files.
+    if let Some(dir) = std::env::var_os("STUDIO_OS_DATA_DIR") {
+        return PathBuf::from(dir);
+    }
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join("Library/Application Support/studio-os")
 }
 
