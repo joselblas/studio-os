@@ -38,6 +38,7 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
     (5, "capabilities", include_str!("../migrations/0005_capabilities.sql")),
     (6, "executions", include_str!("../migrations/0006_executions.sql")),
     (7, "office", include_str!("../migrations/0007_office.sql")),
+    (8, "campaigns", include_str!("../migrations/0008_campaigns.sql")),
 ];
 
 pub fn run_migrations(conn: &Connection, db_path: &std::path::Path) -> Result<(), String> {

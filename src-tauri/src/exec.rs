@@ -237,6 +237,8 @@ const PLAYBOOKS: &[Playbook] = &[
     Playbook { id: "clients.proposal_draft", department: "clients", title: "Draft a proposal or commercial document", summary: "Drafts from approved client knowledge. Prices, dates and commitments that the knowledge does not contain stay as [TODO]. Never sent.", adapter: Some("folder"), needs_input: true, sections: &["Summary|Resumen", "Draft|Borrador", "Open items|Pendientes|Puntos abiertos", "Sources used|Fuentes"], complexity: "high" },
     Playbook { id: "clients.followups", department: "clients", title: "Prepare tasks and follow-ups", summary: "Lists follow-ups and tasks implied by approved client knowledge, with source and date. Nothing is sent or scheduled.", adapter: Some("folder"), needs_input: false, sections: &["Summary|Resumen", "Follow-ups|Seguimiento|Tareas", "Waiting on the client|Pendiente del cliente|A la espera", "Sources used|Fuentes"], complexity: "medium" },
     Playbook { id: "design.skill_review", department: "design", title: "Review with a Criterio skill", summary: "Runs one Criterio skill (critique, accessibility, design system and others) as a method on the material you paste or a URL. Output must follow the skill's own output format.", adapter: None, needs_input: true, sections: &[], complexity: "high" },
+    Playbook { id: "video.creative_plan", department: "video", title: "Campaign creative plan", summary: "Proposes the pieces of a video campaign from the brief, the technical inventory and approved client knowledge. Runs from a campaign. Nothing is edited or published.", adapter: None, needs_input: false, sections: &["Summary", "Pieces", "Facts to verify", "Open questions"], complexity: "medium" },
+    Playbook { id: "video.copy", department: "media", title: "Campaign social copy", summary: "Writes the captions and a proposed calendar for the approved pieces. Every figure is marked for verification. Runs from a campaign. Nothing is published.", adapter: None, needs_input: false, sections: &["Captions", "Calendar", "Facts to verify"], complexity: "medium" },
     Playbook { id: "web.inspect", department: "design", title: "Inspect a website", summary: "Opens a URL in a headless browser, saves screenshots, and collects page facts (status, title, headings, images without alt text, links). No form is submitted.", adapter: None, needs_input: true, sections: &[], complexity: "low" },
 ];
 
@@ -277,6 +279,9 @@ pub fn exec_playbooks(db: State<Db>, department: String, project_id: Option<Stri
                     blockers.push("No approved documents yet. Approve items in the Project tab first.".into());
                 }
             }
+        }
+        if p.id.starts_with("video.") {
+            blockers.push("Start this from a campaign (Video Production > Campaigns).".into());
         }
         if p.id == "game.hub_status" && tool_path("node").is_none() {
             blockers.push("node was not found on this machine.".into());
@@ -544,6 +549,7 @@ fn run(app: tauri::AppHandle, id: String, pb: &'static Playbook, project_id: Opt
         "game.hub_status" => game_hub_status(&app, &id, &ctx, model.as_deref()),
         "web.inspect" => web_inspect(&app, &id, &request),
         "design.skill_review" => design_skill_review(&app, &id, &ctx, &request, model.as_deref()),
+        "video.creative_plan" | "video.copy" => video_work(&app, &id, pb, &ctx, project_id.as_deref(), &request, model.as_deref()),
         "clients.report_analysis" | "clients.proposal_draft" | "clients.followups" => clients_work(&app, &id, pb, &ctx, project_id.as_deref(), &request, model.as_deref()),
         _ => Err(("execution".into(), "no runner for this playbook".into())),
     };
@@ -794,6 +800,47 @@ fn clients_work(app: &tauri::AppHandle, id: &str, pb: &Playbook, ctx: &Ctx, proj
     Ok(Output { deliverable, evidence, source: material, required: pb.sections.iter().map(|s| s.to_string()).collect(), usage: (tr.tokens_in, tr.tokens_out, tr.cost), model: Some(m.into()), extra_validation: vec![json!({"name": "Only approved documents used", "ok": true, "detail": format!("{} approved documents", used.len())})] })
 }
 
+/// Creative plan and copy for a campaign: the campaign brief, the technical inventory and approved
+/// knowledge go in; a draft for approval comes out. The inventory is passed with its limits stated.
+fn video_work(app: &tauri::AppHandle, id: &str, pb: &Playbook, ctx: &Ctx, project_id: Option<&str>, request: &str, model: Option<&str>) -> Res {
+    let (inp, docs): (crate::campaign::PlanInputs, Vec<(String, String)>) = {
+        let state = app.state::<Db>();
+        let conn = state.0.lock().map_err(|e| ("context".to_string(), e.to_string()))?;
+        let inp = crate::campaign::plan_inputs(&conn, request).ok_or(("context".to_string(), "this work must be started from a campaign".to_string()))?;
+        let mut docs: Vec<(String, String)> = vec![];
+        if let Some(pid) = project_id {
+            let q = chat::tokens(&format!("{} {}", inp.brief, pb.title));
+            let mut st = conn.prepare("SELECT title, content FROM context_items WHERE project_id = ?1 AND review_status = 'approved' AND kind = 'doc' AND content != ''").map_err(|e| ("context".to_string(), e.to_string()))?;
+            let mut rows: Vec<(usize, (String, String))> = st.query_map(params![pid], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).map_err(|e| ("context".to_string(), e.to_string()))?.flatten().map(|d| (chat::overlap(&q, &format!("{} {}", d.0, d.1.chars().take(600).collect::<String>())), d)).collect();
+            rows.sort_by(|a, b| b.0.cmp(&a.0));
+            docs = rows.into_iter().take(4).map(|r| (r.1 .0, r.1 .1.chars().take(4500).collect())).collect();
+        }
+        (inp, docs)
+    };
+    step(app, id, "context", "done", &format!("campaign brief, {} approved documents, inventory {}", docs.len(), if inp.inventory.is_empty() { "not available" } else { "summary (technical only)" }));
+    let material: String = docs.iter().map(|d| format!("=== DOCUMENT: {} ===\n{}\n", d.0, d.1)).collect();
+    let pieces_txt: String = inp.pieces.iter().map(|p| format!("Piece {}: {} - {}\n", p.0, p.1, p.2.chars().take(500).collect::<String>())).collect();
+    let task = if pb.id == "video.creative_plan" {
+        format!("Propose {} short vertical pieces for this campaign. Under '## Pieces' write each as a heading '### Piece N: short title' followed by: concept in two or three sentences, the kind of source clips it needs (by folder or topic, only from what the inventory lists), approximate length, and the on-screen text idea. Never claim a clip contains something: the inventory is technical only and nobody has watched or transcribed the clips. Mark every figure, year, price, name or commercial claim you are tempted to use as something to verify, under '## Facts to verify'. Do not invent facts about the business.", inp.target)
+    } else {
+        "For each approved piece write, under '### Piece N' (same numbers): '- Instagram: ...', '- Facebook: ...', '- Hook: ...', '- CTA: ...', '- Hashtags: ...', '- Date: YYYY-MM-DD', '- Time: HH:MM'. Use only facts present in the brief, the pieces and the approved documents; anything else is [TODO]. Dates and times are proposals for a person to confirm. Under '## Calendar' list them in order. Under '## Facts to verify' list every figure, year, amount and commercial claim you used.".to_string()
+    };
+    let m = model.ok_or(("provider".to_string(), "no model".to_string()))?;
+    let prompt = format!(
+        "You are {persona}, working on a video campaign in Studio OS.\n{rules}\nTASK: {task}\nCAMPAIGN: {title}\nBRIEF: {brief}\n{brand}{pieces}INVENTORY:\n{inv}\nAPPROVED CLIENT KNOWLEDGE:\n{mat}\nHeadings to use, in this order, as markdown headings (## ...): {heads}.",
+        persona = ctx.persona, rules = HOUSE_RULES, task = task, title = inp.title, brief = inp.brief,
+        brand = if inp.brand.is_empty() { String::new() } else { format!("BRAND VALUES (configurable file):\n{}\n", inp.brand) },
+        pieces = if pieces_txt.is_empty() { String::new() } else { format!("APPROVED PIECES:\n{pieces_txt}") },
+        inv = if inp.inventory.is_empty() { "(no inventory yet)".into() } else { inp.inventory.clone() }, mat = if material.is_empty() { "(none approved)".into() } else { material.chars().take(14000).collect::<String>() },
+        heads = pb.sections.join(" / ")
+    );
+    let tr = call_model(app, id, m, &prompt, 1100)?;
+    let mut deliverable = tr.final_text.trim().to_string();
+    deliverable.push_str("\n\nDraft for human review. Nothing was edited, sent or published. Clips were not watched or transcribed by this step.\n");
+    let evidence = vec![json!({"label": "campaign brief", "kind": "source", "text": inp.brief.chars().take(300).collect::<String>()})];
+    Ok(Output { deliverable, evidence, source: format!("{}\n{}\n{}\n{}\n{}", inp.brief, inp.inventory, material, pieces_txt, inp.brand), required: pb.sections.iter().map(|s| s.to_string()).collect(), usage: (tr.tokens_in, tr.tokens_out, tr.cost), model: Some(m.into()), extra_validation: vec![] })
+}
+
 // ---- Design: Criterio skills as structured capabilities ---------------------------------
 
 /// The parts of a Criterio SKILL.md that Studio OS uses, parsed rather than pasted whole.
@@ -998,7 +1045,7 @@ fn web_inspect(app: &tauri::AppHandle, id: &str, request: &str) -> Res {
     Ok(Output { deliverable, evidence, source: facts, required: vec![], usage: (None, None, None), model: None, extra_validation: vec![json!({"name": "Screenshots captured", "ok": true, "detail": "desktop and mobile"})] })
 }
 
-fn b64(data: &[u8]) -> String {
+pub(crate) fn b64(data: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(data.len() * 4 / 3 + 4);
     for c in data.chunks(3) {

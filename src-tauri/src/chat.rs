@@ -618,6 +618,25 @@ pub fn chat_send(app: tauri::AppHandle, db: State<Db>, department: String, proje
     let model_override = if work_model.is_some() { None } else { model_override };
     let thread_id = ensure_thread(&conn, &department, project_id.as_deref())?;
     let route = build_route(&conn, &department, project_id.as_deref(), &text, model_override.as_deref());
+    // A request for a video campaign creates a campaign (and the read-only inventory); it never produces or publishes anything.
+    if crate::campaign::is_campaign_request(&text) && route["project_id"].is_string() {
+        let pid = route["project_id"].as_str().unwrap_or("").to_string();
+        let (uid_msg, aid) = (uid(), uid());
+        let t = now();
+        conn.execute("INSERT INTO chat_messages (id, thread_id, role, content, created_at) VALUES (?1,?2,'user',?3,?4)", params![uid_msg, thread_id, text, t]).map_err(|e| e.to_string())?;
+        drop(conn);
+        let content = crate::campaign::start_from_chat(&app, &pid, &text);
+        let mut route2 = route.clone();
+        route2["work"] = json!({"playbook": "campaign", "state": "created"});
+        let conn = db.0.lock().map_err(|e| e.to_string())?;
+        conn.execute("INSERT INTO chat_messages (id, thread_id, role, content, route, status, created_at) VALUES (?1,?2,'assistant',?3,?4,'done',?5)", params![aid, thread_id, content, route2.to_string(), now()]).map_err(|e| e.to_string())?;
+        let _ = conn.execute("UPDATE chat_threads SET updated_at = ?2 WHERE id = ?1", params![thread_id, now()]);
+        log_activity(&conn, Some(&pid), "chat", &aid, "started_campaign", "human", json!({}));
+        let out = json!({"thread_id": thread_id, "user": message_json(&conn, &uid_msg), "assistant": message_json(&conn, &aid)});
+        drop(conn);
+        emit(&app, &thread_id, &aid, "done", "");
+        return Ok(out);
+    }
     // A clear work request starts a real execution instead of a chat answer.
     if let Some((pb, pid, request)) = crate::exec::work_intent(&conn, &route, &text) {
         let (uid_msg, aid) = (uid(), uid());
