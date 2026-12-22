@@ -750,6 +750,8 @@ fn sync_from_execution(conn: &Connection, id: &str, p: &Value) {
     let st: Option<String> = conn.query_row("SELECT state FROM executions WHERE id = ?1", params![e], |r| r.get(0)).ok();
     match (p["phase"].as_str().unwrap_or(""), st.as_deref()) {
         (ph, Some("review_requested")) if ph == "creative" || ph == "copy" => set_phase(conn, id, ph, "review", Some("Waiting for your approval in this campaign and in Work")),
+        (ph, Some("approved")) if ph == "creative" || ph == "copy" => set_phase(conn, id, ph, "review", Some("Approved in Work. Confirm it here to continue the campaign.")),
+        (ph, Some("rejected")) if ph == "creative" || ph == "copy" => set_phase(conn, id, ph, "rejected", Some("Rejected in Work. Run the phase again for a new attempt.")),
         (ph, Some("failed")) => set_phase(conn, id, ph, "failed", Some("The execution failed. Retry keeps the earlier attempt.")),
         _ => {}
     }

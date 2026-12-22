@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (video-production branch, not released)
+
+- Video campaigns: six phases with gates, pause and resume, retries that keep earlier attempts, three tables (migration 0008). Technical inventory and QA with ffprobe and ffmpeg, fact registry, per-publication approvals, guided Meta checklist, natural-language revision of one piece, Reception intent, Campaigns tab in Video Production. Editing waits for Productora job types (contract in docs/architecture). See docs/architecture/2026-12-22-video-campaigns.md.
+
 ## Unreleased
 
 - Shared memory for every specialist, built on bagsearch with the trimmed English and Spanish Granite model. Approved knowledge and accepted decisions are mirrored as Markdown (one scope per client, one index per scope) and searched by keyword, meaning or both before each chat answer and each specialist task, whichever executor runs. Sync is central, incremental and never blocks startup. Memory status appears in Resources and AI Lab. See docs/architecture/2026-12-22-shared-memory-bagsearch.md.
