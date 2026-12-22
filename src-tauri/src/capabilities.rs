@@ -164,22 +164,7 @@ fn discover() -> Vec<Found> {
         approvals: vec!["external_communication", "publishing", "destructive_change"],
     });
 
-    // OpenCode CLI (model execution used by chat and the AI Lab).
-    let oc = home.join(".opencode/bin/opencode");
-    out.push(Found {
-        id: "tool:opencode:opencode".into(),
-        kind: "tool",
-        name: "OpenCode CLI".into(),
-        source: "opencode",
-        department: Some("ai"),
-        description: "Runs models for room chat and AI Lab benchmarks.".into(),
-        path: oc.exists().then(|| oc.to_string_lossy().to_string()),
-        level: if !oc.exists() { "missing" } else if run_quick(&oc.to_string_lossy(), &["--version"], 10).is_some() { "available" } else { "installed" },
-        evidence: if oc.exists() { "Binary found.".into() } else { "Binary not found.".into() },
-        approvals: vec!["spending"],
-    });
-
-    // Claude Code, Codex, Mistral Vibe, Ollama and remote model servers are owned by office.rs.
+    // OpenCode, Claude Code, Codex, Mistral Vibe, Ollama and remote model servers are owned by office.rs.
     // Production Hub (asset pipeline of Cuentacolores). Presence only: Studio OS never reads its token.
     let hub = home.join("Estudio/hub/server.py");
     let hub_running = run_quick("/usr/bin/curl", &["-s", "-m", "4", "http://maxi.local:8800/api/health"], 6).map(|s| s.contains("\"ok\"")).unwrap_or(false);

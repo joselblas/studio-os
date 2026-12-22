@@ -40,6 +40,7 @@ export function OfficeReadiness({ office, showToast }: { office: ReturnType<type
       </div>
       {snap.phase !== "discovering" && snap.actions.length > 0 && (
         <div className="office-actions">
+          <div className="muted">Allowed executors are used only for tasks that need them, with tools off. Client material always asks you first.</div>
           {snap.actions.map((a) => (
             <div key={a.id} className="office-action-row">
               <span>{a.detail}</span>

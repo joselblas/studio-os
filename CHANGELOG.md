@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.4.0
+
+The office starts itself. On launch Nora wakes the studio and the team checks what this Mac and the network actually offer, in the background, without slowing the app down.
+
+New
+- Automatic discovery: this Mac, Ollama on Rayito, OpenCode, Maxi and the Cuentacolores Hub, Claude Code, Codex CLI, Mistral Vibe, remote model servers declared in your OpenCode configuration (found on Tailscale, probed and tested with a real question), Playwright and the Criterio skills. Results are cached; a light health check runs every 5 minutes and a full one every 30.
+- Honest levels: installed, authenticated, available, tested, working. Nothing is promoted without a recorded check.
+- Readiness bar with three states: discovering, ready, action required. Optional decisions (allowing a billed executor) appear as one button each. Details and a re-check are one click away.
+- Executors: Claude Code, Codex and Mistral Vibe can run work with tools off in an empty scratch folder. They are never used until you allow each one; allowing runs one test question. Client material always asks first. Tokens are stored only when the CLI reports them.
+- Routing modes Turbo, Economy and Quality. Auto stays the default. The explanation says when an executor was chosen by policy order because it has no benchmark yet.
+- Animated office driven by real events: characters sleep, wake, inspect, think, work, review, ask for approval, show failure. Specialists with a deliverable waiting for you stay in the asking pose.
+- Chat can start work: a clear request such as "continue working on Cuentacolores" in the right room starts the same recorded execution as the Work tab. Anything unclear stays a normal chat answer.
+- Migration 7 adds the "authenticated" level to the capabilities table (rebuilt; it is rediscovered at every start).
+
+Known limitations
+- Claude Code, Codex and Mistral Vibe were verified up to their login status here. Their test question runs only after you allow them, so they have not been exercised end to end yet.
+- Executors have no benchmark. Their order is a policy (Claude Code, Codex, Vibe, remote model), not a measurement.
+- Characters change pose and halo with real events but do not walk between rooms. Screens brighten with activity; they do not show content.
+- Pixel's only real playbook is the Hub and repository status check. Chat starts it, but it is not yet an open-ended "continue production" agent.
+- Hub, Criterio and browser automation are discovered; Criterio skills run as guidance, Playwright inspects URLs only.
+
 ## 0.3.0
 
 Studio OS moves from a project manager with a 3D floor to a studio where named leads route work, work is delegated with a recorded lifecycle, and everything a deliverable draws on is reviewed first.

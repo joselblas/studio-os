@@ -362,7 +362,7 @@ pub fn discover(app: &tauri::AppHandle, force_tests: bool) {
             limits.push(json!({"id": sid, "text": format!("{} is installed but not logged in. Run its login in a terminal when you want to use it.", def.label)}));
         } else if !is_allowed {
             run.end(&sid, "limited", &format!("{} is {}; waiting for your permission to use it", def.label, auth_text));
-            actions.push(json!({"id": format!("allow:{}", def.id), "executor": def.id, "label": format!("Allow {} for work", def.label), "detail": format!("{} Studio OS will use it only for tasks that need it, with tools off. Client material is never sent without your yes for that run.", def.billing)}));
+            actions.push(json!({"id": format!("allow:{}", def.id), "executor": def.id, "label": format!("Allow {} for work", def.label), "detail": format!("{}: {}. {}", def.label, auth_text, def.billing)}));
         } else {
             run.end(&sid, "ok", &format!("{} is allowed ({}){}", def.label, auth_text, if tres.as_deref() == Some("ok") { ", tested" } else { ", not tested yet" }));
         }

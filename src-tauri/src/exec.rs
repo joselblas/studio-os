@@ -1041,6 +1041,19 @@ mod tests {
     }
 
     #[test]
+    fn chat_starts_work_only_for_a_clear_request_in_the_right_room() {
+        let dir = std::env::temp_dir().join(format!("sos_wi_{}_{}", std::process::id(), uid()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let c = crate::db::init(&dir);
+        c.execute("INSERT INTO projects (id, name, department, status, description, priority, created_at, updated_at, is_sample, project_type, adapter_kind, adapter_config, goal) VALUES ('p1','Cuentacolores','game','active','','medium','t','t',0,'game','cuentacolores','{}','')", []).unwrap();
+        let route = json!({"owner_department": "game", "project_id": "p1"});
+        assert_eq!(work_intent(&c, &route, "Pixel, let's continue working on Cuentacolores").map(|x| x.0), Some("game.hub_status"));
+        assert!(work_intent(&c, &route, "What is pending in visual production?").is_none());
+        let other = json!({"owner_department": "media", "project_id": "p1"});
+        assert!(work_intent(&c, &other, "let's continue working on this").is_none());
+    }
+
+    #[test]
     fn secrets_are_redacted_from_tool_output() {
         let r = redact("token b9c4adfb9814b170eeaae176 and word, plus normal-text and 1234");
         assert!(!r.contains("b9c4adfb9814b170eeaae176"));
