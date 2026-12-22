@@ -1,6 +1,6 @@
 [package]
 name = "studio-os"
-version = "0.4.0"
+version = "0.5.0"
 description = "Studio OS - a living operating system for an independent creative studio"
 authors = ["Jose Blas"]
 edition = "2021"
