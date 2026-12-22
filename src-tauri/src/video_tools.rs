@@ -199,6 +199,10 @@ pub fn qa_export(path: &Path, fmts: &[Format], out_dir: &Path, tag: &str) -> Res
 // Technical inventory (incremental)
 // ---------------------------------------------------------------------------------------
 
+pub fn walk_public(dir: &Path, out: &mut Vec<PathBuf>, cap: usize) {
+    walk(dir, out, cap)
+}
+
 fn walk(dir: &Path, out: &mut Vec<PathBuf>, cap: usize) {
     if out.len() >= cap {
         return;

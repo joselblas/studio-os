@@ -13,7 +13,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-opener = "2"
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
@@ -29,6 +29,7 @@ ureq = { version = "2", features = ["json"] }
 # Update with: node scripts/sync-ai-core.mjs <path-to-ai-core-os>
 ai-core-contracts = { path = "vendor/ai-core/rust/contracts" }
 keyring = { version = "3", features = ["apple-native"] }
+tauri-plugin-dialog = "2"
 
 [profile.release]
 codegen-units = 1

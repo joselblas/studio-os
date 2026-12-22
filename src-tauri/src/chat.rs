@@ -618,23 +618,28 @@ pub fn chat_send(app: tauri::AppHandle, db: State<Db>, department: String, proje
     let model_override = if work_model.is_some() { None } else { model_override };
     let thread_id = ensure_thread(&conn, &department, project_id.as_deref())?;
     let route = build_route(&conn, &department, project_id.as_deref(), &text, model_override.as_deref());
-    // A request for a video campaign creates a campaign (and the read-only inventory); it never produces or publishes anything.
-    if crate::campaign::is_campaign_request(&text) && route["project_id"].is_string() {
-        let pid = route["project_id"].as_str().unwrap_or("").to_string();
+    // Reception understands campaigns: create (without duplicates), pause, resume, what is pending, revise one piece.
+    if let Some(r) = crate::campaign::handle_chat(&conn, route["project_id"].as_str(), &text) {
         let (uid_msg, aid) = (uid(), uid());
         let t = now();
         conn.execute("INSERT INTO chat_messages (id, thread_id, role, content, created_at) VALUES (?1,?2,'user',?3,?4)", params![uid_msg, thread_id, text, t]).map_err(|e| e.to_string())?;
         drop(conn);
-        let content = crate::campaign::start_from_chat(&app, &pid, &text);
+        let mut content = r.text.clone();
+        if let Some(cid) = &r.start_inventory {
+            if let Err(e) = crate::campaign::start_inventory(&app, cid) {
+                content.push_str(&format!("\nThe inventory did not start: {e}"));
+            }
+        }
         let mut route2 = route.clone();
-        route2["work"] = json!({"playbook": "campaign", "state": "created"});
+        route2["work"] = json!({"playbook": "campaign", "state": "handled", "campaign": r.campaign});
         let conn = db.0.lock().map_err(|e| e.to_string())?;
         conn.execute("INSERT INTO chat_messages (id, thread_id, role, content, route, status, created_at) VALUES (?1,?2,'assistant',?3,?4,'done',?5)", params![aid, thread_id, content, route2.to_string(), now()]).map_err(|e| e.to_string())?;
         let _ = conn.execute("UPDATE chat_threads SET updated_at = ?2 WHERE id = ?1", params![thread_id, now()]);
-        log_activity(&conn, Some(&pid), "chat", &aid, "started_campaign", "human", json!({}));
+        log_activity(&conn, route["project_id"].as_str(), "chat", &aid, "campaign_chat", "human", json!({}));
         let out = json!({"thread_id": thread_id, "user": message_json(&conn, &uid_msg), "assistant": message_json(&conn, &aid)});
         drop(conn);
         emit(&app, &thread_id, &aid, "done", "");
+        let _ = app.emit("campaign://update", json!({}));
         return Ok(out);
     }
     // A clear work request starts a real execution instead of a chat answer.

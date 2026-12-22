@@ -683,16 +683,16 @@ pub fn plan_inputs(conn: &Connection, request: &str) -> Option<PlanInputs> {
 // Commands
 // ---------------------------------------------------------------------------------------
 
-fn config_default(conn: &Connection, project_id: Option<&str>, media_root: Option<String>) -> Value {
-    let remembered = project_id.and_then(|p| db::get_setting(conn, &format!("campaign_media_root:{p}")));
-    json!({"media_root": media_root.or(remembered), "formats": ["4x5"], "target_pieces": 6, "brand_json": project_id.and_then(|p| db::get_setting(conn, &format!("campaign_brand_json:{p}")))})
+fn config_default(conn: &Connection, project_id: Option<&str>, roots: Vec<String>) -> Value {
+    let roots = if roots.is_empty() { project_id.map(|p| registered_folders(conn, p)).unwrap_or_default() } else { roots };
+    json!({"media_roots": roots, "formats": ["4x5"], "target_pieces": 6, "brand_json": project_id.and_then(|p| db::get_setting(conn, &format!("campaign_brand_json:{p}")))})
 }
 
-pub fn create(conn: &Connection, project_id: Option<&str>, title: &str, brief: &str, media_root: Option<String>) -> Result<String, String> {
+pub fn create(conn: &Connection, project_id: Option<&str>, title: &str, brief: &str, roots: Vec<String>) -> Result<String, String> {
     let client: Option<String> = project_id.and_then(|p| conn.query_row("SELECT client_id FROM projects WHERE id = ?1", params![p], |r| r.get::<_, Option<String>>(0)).ok().flatten());
     let id = uid();
     let t = db::now();
-    conn.execute("INSERT INTO campaigns (id, project_id, client_id, title, brief, config, created_at, updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?7)", params![id, project_id, client, title, brief, config_default(conn, project_id, media_root).to_string(), t]).map_err(|e| e.to_string())?;
+    conn.execute("INSERT INTO campaigns (id, project_id, client_id, title, brief, config, created_at, updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?7)", params![id, project_id, client, title, brief, config_default(conn, project_id, roots).to_string(), t]).map_err(|e| e.to_string())?;
     let (_, present) = productora_types();
     for (phase, gate, _) in PHASES {
         let blocked = *phase == "edit" && !PRODUCTORA_TYPES.iter().all(|t| present.iter().any(|p| p == t));
@@ -703,9 +703,9 @@ pub fn create(conn: &Connection, project_id: Option<&str>, title: &str, brief: &
 }
 
 #[tauri::command]
-pub fn campaign_create(db: State<Db>, project_id: Option<String>, title: String, brief: String, media_root: Option<String>) -> Result<String, String> {
+pub fn campaign_create(db: State<Db>, project_id: Option<String>, title: String, brief: String, media_roots: Option<Vec<String>>) -> Result<String, String> {
     let conn = db.0.lock().map_err(|e| e.to_string())?;
-    create(&conn, project_id.as_deref(), title.trim(), brief.trim(), media_root)
+    create(&conn, project_id.as_deref(), title.trim(), brief.trim(), media_roots.unwrap_or_default())
 }
 
 #[tauri::command]
@@ -781,7 +781,10 @@ pub fn campaign_get(db: State<Db>, id: String) -> Result<Value, String> {
     let inv: Value = std::fs::read_to_string(cdir(&id).join("inventory-report.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
     let inv_view = if inv.is_null() { Value::Null } else { let mut v = inv.clone(); v["clips"] = json!(inv["clips"].as_array().map(|a| a.iter().take(40).cloned().collect::<Vec<_>>()).unwrap_or_default()); v };
     let (found, present) = productora_types();
-    Ok(json!({"campaign": c, "phases": ph, "pieces": ps, "costs": costs(&conn, &id), "capabilities": capability_matrix(), "inventory": inv_view,
+    let ph: Vec<Value> = ph.into_iter().map(|mut p| { let d = phase_detail(&conn, &id, &c, &p); p["detail"] = d; p }).collect();
+    let folders: Vec<Value> = roots_of(&c["config"]).iter().map(|r| folder_info(r)).collect();
+    let feed = activity_feed(&conn, &id);
+    Ok(json!({"campaign": c, "phases": ph, "pieces": ps, "folders": folders, "activity": feed, "costs": costs(&conn, &id), "capabilities": capability_matrix(), "inventory": inv_view,
               "productora": {"found": found, "present": present, "required": PRODUCTORA_TYPES}, "guide_for": PLATFORMS}))
 }
 
@@ -790,17 +793,19 @@ pub fn campaign_set_config(db: State<Db>, id: String, patch: Value) -> Result<()
     let conn = db.0.lock().map_err(|e| e.to_string())?;
     let c = campaign_row(&conn, &id).ok_or("campaign not found")?;
     let mut cfg = c["config"].clone();
-    for k in ["media_root", "brand_json", "formats", "target_pieces"] {
+    for k in ["media_roots", "brand_json", "formats", "target_pieces"] {
         if !patch[k].is_null() {
             cfg[k] = patch[k].clone();
         }
     }
-    if let Some(m) = patch["media_root"].as_str() {
-        if !m.trim().is_empty() {
-            if let Some(p) = c["project_id"].as_str() {
-                db::set_setting(&conn, &format!("campaign_media_root:{p}"), m.trim());
+    if let (Some(list), Some(p)) = (patch["media_roots"].as_array(), c["project_id"].as_str()) {
+        let mut reg = registered_folders(&conn, p);
+        for r in list.iter().filter_map(|x| x.as_str()) {
+            if !reg.contains(&r.to_string()) {
+                reg.push(r.to_string());
             }
         }
+        db::set_setting(&conn, &folders_key(p), &json!(reg).to_string());
     }
     if let (Some(b), Some(p)) = (patch["brand_json"].as_str(), c["project_id"].as_str()) {
         db::set_setting(&conn, &format!("campaign_brand_json:{p}"), b.trim());
@@ -888,10 +893,125 @@ pub fn campaign_run_phase(app: tauri::AppHandle, db: State<Db>, id: String, phas
     }
 }
 
+// ---------------------------------------------------------------------------------------
+// Media folders: remembered per project, chosen with the native dialog, never typed by hand
+// ---------------------------------------------------------------------------------------
+
+fn folders_key(project_id: &str) -> String {
+    format!("media_folders:{project_id}")
+}
+
+fn registered_folders(conn: &Connection, project_id: &str) -> Vec<String> {
+    db::get_setting(conn, &folders_key(project_id)).and_then(|t| serde_json::from_str::<Vec<String>>(&t).ok()).unwrap_or_default()
+}
+
+pub fn roots_of(config: &Value) -> Vec<String> {
+    let mut v: Vec<String> = config["media_roots"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+    if v.is_empty() {
+        if let Some(r) = config["media_root"].as_str().filter(|r| !r.trim().is_empty()) {
+            v.push(r.to_string());
+        }
+    }
+    v
+}
+
+/// What the user needs to see before choosing a folder: is it reachable, how many videos, how much space.
+/// Counts file names and sizes only; no video is opened.
+pub fn folder_info(path: &str) -> Value {
+    let p = Path::new(path);
+    let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.to_string());
+    if !p.is_dir() {
+        let volume = path.strip_prefix("/Volumes/").map(|r| r.split('/').next().unwrap_or("").to_string()).filter(|v| !v.is_empty());
+        let msg = match volume {
+            Some(v) if !Path::new("/Volumes").join(&v).exists() => format!("The volume \"{v}\" is not mounted. Connect it and try again."),
+            _ => "This folder is not available. It may have been moved or renamed.".to_string(),
+        };
+        return json!({"path": path, "name": name, "available": false, "videos": null, "bytes": null, "problem": msg});
+    }
+    let mut files = vec![];
+    vt::walk_public(p, &mut files, 20000);
+    let bytes: u64 = files.iter().filter_map(|f| std::fs::metadata(f).ok()).map(|m| m.len()).sum();
+    json!({"path": path, "name": name, "available": true, "videos": files.len(), "bytes": bytes, "capped": files.len() >= 20000, "problem": null})
+}
+
+#[tauri::command]
+pub fn media_folders(db: State<Db>, project_id: String) -> Result<Value, String> {
+    let list = { let conn = db.0.lock().map_err(|e| e.to_string())?; registered_folders(&conn, &project_id) };
+    Ok(json!(list.iter().map(|f| folder_info(f)).collect::<Vec<_>>()))
+}
+
+#[tauri::command]
+pub fn media_folder_add(db: State<Db>, project_id: String, path: String) -> Result<Value, String> {
+    let path = path.trim().trim_end_matches('/').to_string();
+    let info = folder_info(&path);
+    if info["available"] != true {
+        return Err(info["problem"].as_str().unwrap_or("folder not available").to_string());
+    }
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    let mut list = registered_folders(&conn, &project_id);
+    if !list.contains(&path) {
+        list.push(path.clone());
+    }
+    db::set_setting(&conn, &folders_key(&project_id), &json!(list).to_string());
+    Ok(info)
+}
+
+#[tauri::command]
+pub fn media_folder_remove(db: State<Db>, project_id: String, path: String) -> Result<(), String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    let list: Vec<String> = registered_folders(&conn, &project_id).into_iter().filter(|f| *f != path).collect();
+    db::set_setting(&conn, &folders_key(&project_id), &json!(list).to_string());
+    Ok(())
+}
+
+/// Folders of several roots become one report. Paths are prefixed with the folder name only when there is more than one.
+pub fn merge_inventories(parts: Vec<(String, Value)>) -> Value {
+    if parts.len() == 1 {
+        return parts.into_iter().next().unwrap().1;
+    }
+    let mut out = json!({"files_found": 0, "probed_now": 0, "reused_from_cache": 0, "unreadable": 0, "errors": [], "total_seconds": 0.0, "with_no_audio": 0, "interrupted": false,
+        "by_folder": [], "by_format": [], "probable_duplicates": [], "thumbnails": 0, "thumbnails_made_now": 0, "clips": [], "roots": [],
+        "not_done": ["transcription", "semantic analysis (people, products, moments)", "contact sheets", "repeated-fragment detection"]});
+    let mut formats: std::collections::BTreeMap<String, i64> = Default::default();
+    for (label, r) in parts {
+        for k in ["files_found", "probed_now", "reused_from_cache", "unreadable", "with_no_audio", "thumbnails", "thumbnails_made_now"] {
+            out[k] = json!(out[k].as_i64().unwrap_or(0) + r[k].as_i64().unwrap_or(0));
+        }
+        out["total_seconds"] = json!(out["total_seconds"].as_f64().unwrap_or(0.0) + r["total_seconds"].as_f64().unwrap_or(0.0));
+        if r["interrupted"] == true {
+            out["interrupted"] = json!(true);
+        }
+        let pre = |x: &str| format!("{label}/{x}");
+        for f in r["by_folder"].as_array().cloned().unwrap_or_default() {
+            out["by_folder"].as_array_mut().unwrap().push(json!({"folder": pre(f["folder"].as_str().unwrap_or("")), "clips": f["clips"], "seconds": f["seconds"]}));
+        }
+        for f in r["by_format"].as_array().cloned().unwrap_or_default() {
+            *formats.entry(f["format"].as_str().unwrap_or("").to_string()).or_default() += f["clips"].as_i64().unwrap_or(0);
+        }
+        for g in r["probable_duplicates"].as_array().cloned().unwrap_or_default() {
+            out["probable_duplicates"].as_array_mut().unwrap().push(json!(g.as_array().map(|a| a.iter().filter_map(|x| x.as_str()).map(pre).collect::<Vec<_>>()).unwrap_or_default()));
+        }
+        for e in r["errors"].as_array().cloned().unwrap_or_default() {
+            out["errors"].as_array_mut().unwrap().push(json!({"path": pre(e["path"].as_str().unwrap_or("")), "error": e["error"]}));
+        }
+        for mut c in r["clips"].as_array().cloned().unwrap_or_default() {
+            c["path"] = json!(pre(c["path"].as_str().unwrap_or("")));
+            out["clips"].as_array_mut().unwrap().push(c);
+        }
+        out["roots"].as_array_mut().unwrap().push(json!(label));
+    }
+    out["by_format"] = json!(formats.iter().map(|(k, v)| json!({"format": k, "clips": v})).collect::<Vec<_>>());
+    out
+}
+
 fn run_inventory(app: tauri::AppHandle, id: String, c: Value) -> Result<Value, String> {
-    let root = c["config"]["media_root"].as_str().map(String::from).filter(|s| !s.trim().is_empty()).ok_or("set the client's media folder first")?;
-    if !Path::new(&root).is_dir() {
-        return Err(format!("media folder not found: {root} (is the volume mounted?)"));
+    let roots = roots_of(&c["config"]);
+    if roots.is_empty() {
+        return Err("select the media folder first".into());
+    }
+    let problems: Vec<String> = roots.iter().map(|r| folder_info(r)).filter(|i| i["available"] != true).map(|i| format!("{}: {}", i["name"].as_str().unwrap_or(""), i["problem"].as_str().unwrap_or(""))).collect();
+    if !problems.is_empty() {
+        return Err(problems.join(" "));
     }
     let attempt = {
         let db = app.state::<Db>();
@@ -903,23 +1023,33 @@ fn run_inventory(app: tauri::AppHandle, id: String, c: Value) -> Result<Value, S
         let started = std::time::Instant::now();
         activity(&app, "agent-dante", "inspecting", "Dante inventories the media library (ffprobe)");
         let dir = cdir(&id);
-        let cache = dir.join("inventory-cache.json");
         let thumbs = dir.join("thumbs");
         let app2 = app.clone();
         let id2 = id.clone();
         let stop = move || app2.state::<Db>().0.lock().map(|c| campaign_row(&c, &id2).map(|x| x["state"] != "active").unwrap_or(true)).unwrap_or(false);
-        let res = vt::inventory(&vt::InvOptions { root: Path::new(&root), cache: &cache, thumbs: &thumbs, thumb_limit: 80, max_files: 5000, stop: &stop });
+        let mut parts: Vec<(String, Value)> = vec![];
+        let mut failure: Option<String> = None;
+        for r in &roots {
+            let label = Path::new(r).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "media".into());
+            let cache = dir.join(format!("inventory-cache-{}.json", crate::memory::slug(r)));
+            match vt::inventory(&vt::InvOptions { root: Path::new(r), cache: &cache, thumbs: &thumbs, thumb_limit: 80, max_files: 5000, stop: &stop }) {
+                Ok(v) => parts.push((label, v)),
+                Err(e) => { failure = Some(e); break; }
+            }
+        }
+        let res = match failure { Some(e) => Err(e), None => Ok(merge_inventories(parts)) };
         let wall = started.elapsed().as_millis() as i64;
         let project = c["project_id"].as_str();
+        let root = roots.join(", ");
         match res {
             Ok(r) => {
                 let md = inventory_markdown(&r);
                 let _ = std::fs::create_dir_all(&dir);
                 let _ = std::fs::write(dir.join("inventory-report.json"), r.to_string());
                 let _ = std::fs::write(dir.join("inventory.md"), &md);
-                let steps = vec![st("scan", "done", &format!("{} videos found under the media folder (read-only)", r["files_found"])), st("probe", "done", &format!("{} probed now, {} reused from the previous inventory", r["probed_now"], r["reused_from_cache"])), st("scope", "done", "technical inventory only: no transcription, no semantic analysis")];
+                let steps = vec![st("scan", "done", &format!("{} videos found in {} folder(s) (read-only)", r["files_found"], roots.len())), st("probe", "done", &format!("{} probed now, {} reused from the previous inventory", r["probed_now"], r["reused_from_cache"])), st("scope", "done", "technical inventory only: no transcription, no semantic analysis")];
                 let ev = vec![json!({"label": "inventory.json", "kind": "file", "path": dir.join("inventory-report.json").to_string_lossy()}), json!({"label": "inventory.md", "kind": "file", "path": dir.join("inventory.md").to_string_lossy()})];
-                let eid = record_tool_exec(&app, project, "video", "video.inventory", "Technical media inventory", &format!("[campaign:{id}] {root}"), steps, &md, ev, json!({"ok": true, "checks": [{"name": "ffprobe on every new or changed file", "ok": true}, {"name": "media folder not modified", "ok": true}]}), wall, false, None);
+                let eid = record_tool_exec(&app, project, "video", "video.inventory", "Technical media inventory", &format!("[campaign:{id}] {root}"), steps, &md, ev, json!({"ok": true, "checks": [{"name": "ffprobe on every new or changed file", "ok": true}, {"name": "media folders not modified", "ok": true}]}), wall, false, None);
                 let interrupted = r["interrupted"] == true;
                 if let Ok(conn) = app.state::<Db>().0.lock() {
                     let _ = conn.execute("UPDATE campaign_phases SET execution_id = ?3 WHERE campaign_id = ?1 AND phase = 'inventory'", params![id, eid]);
@@ -1034,6 +1164,11 @@ pub fn campaign_attach_exports(app: tauri::AppHandle, db: State<Db>, id: String,
         let path = f.to_string_lossy().to_string();
         let title = f.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
         if let Some(p) = existing.iter_mut().find(|p| p["position"] == json!(i as i64 + 1)) {
+            if p["export_path"].as_str().map(|o| !o.is_empty() && o != path).unwrap_or(false) {
+                let mut hist = p["spec_history"].as_array().cloned().unwrap_or_default();
+                hist.push(json!({"version": p["spec_version"], "export_path": p["export_path"], "qa": p["qa"], "kind": "export", "at": db::now()}));
+                p["spec_history"] = json!(hist);
+            }
             p["export_path"] = json!(path);
             p["qa"] = json!({});
             save_piece(&conn, p);
@@ -1286,38 +1421,296 @@ pub fn is_campaign_request(text: &str) -> bool {
     what.iter().any(|w| t.contains(w)) && verb.iter().any(|v| t.contains(v))
 }
 
-/// Creates the campaign and, when the media folder is known, starts the read-only inventory.
-pub fn start_from_chat(app: &tauri::AppHandle, project_id: &str, text: &str) -> String {
-    let created = {
-        let db = app.state::<Db>();
-        let Ok(conn) = db.0.lock() else { return "I could not open the studio database.".into() };
-        let pname: String = conn.query_row("SELECT name FROM projects WHERE id = ?1", params![project_id], |r| r.get(0)).unwrap_or_default();
-        let title = format!("{} · {}", pname, text.chars().take(60).collect::<String>());
-        create(&conn, Some(project_id), &title, text, None).map(|id| (id, pname, campaign_row(&conn, &id_dummy()).is_some()))
-    };
-    let (id, pname, _) = match created {
-        Ok(v) => v,
-        Err(e) => return format!("I could not create the campaign: {e}"),
-    };
-    let root = app.state::<Db>().0.lock().ok().and_then(|c| campaign_row(&c, &id)).and_then(|c| c["config"]["media_root"].as_str().map(String::from));
-    let mut msg = format!("Campaign created for {pname}. Phases: inventory, creative direction (you approve the plan), editing, quality control (you review the videos), social copy with fact checks, and guided publication (you approve each one). ");
-    match root.filter(|r| Path::new(r).is_dir()) {
-        Some(r) => {
-            let c = app.state::<Db>().0.lock().ok().and_then(|c| campaign_row(&c, &id));
-            match c.map(|c| run_inventory(app.clone(), id.clone(), c)) {
-                Some(Ok(_)) => msg.push_str(&format!("Dante started the technical inventory of {r} (read-only; it does not watch or transcribe anything). Open Video Production > Campaigns to follow it.")),
-                Some(Err(e)) => msg.push_str(&format!("The inventory did not start: {e}")),
-                None => {}
-            }
-        }
-        None => msg.push_str("I do not know this client's media folder yet, or it is not mounted. Open Video Production > Campaigns, set the media folder and press Run on the inventory."),
+const PHASE_AGENT: &[(&str, &str, &str)] = &[
+    ("inventory", "agent-dante", "Dante"),
+    ("creative", "agent-dante", "Dante"),
+    ("edit", "bda082d4-3aa3-4e65-967a-f82d13cebdd5", "Reel"),
+    ("qa", "agent-dante", "Dante"),
+    ("copy", "agent-coco", "Coco"),
+    ("publish", "agent-coco", "Coco"),
+];
+
+fn latest_campaign(conn: &Connection, project_id: Option<&str>) -> Option<Value> {
+    let ids: Vec<String> = conn
+        .prepare("SELECT id FROM campaigns WHERE state IN ('active','paused') AND (?1 IS NULL OR project_id = ?1) ORDER BY created_at DESC")
+        .and_then(|mut s| s.query_map(params![project_id], |r| r.get::<_, String>(0)).map(|it| it.flatten().collect()))
+        .unwrap_or_default();
+    if project_id.is_none() && ids.len() != 1 {
+        return None;
     }
-    notify(app, &id);
-    msg
+    ids.first().and_then(|id| campaign_row(conn, id))
 }
 
-fn id_dummy() -> String {
-    String::new()
+/// "What is pending": read from the state, never from a model.
+pub fn pending_summary(conn: &Connection, id: &str) -> String {
+    let ph = phases(conn, id);
+    let ps = pieces(conn, id);
+    let mut lines: Vec<String> = vec![];
+    for p in &ph {
+        let label = PHASES.iter().find(|x| p["phase"] == x.0).map(|x| x.2).unwrap_or("");
+        let st = p["state"].as_str().unwrap_or("");
+        if st != "approved" {
+            lines.push(format!("{label}: {}{}", STATE_WORDS.iter().find(|x| x.0 == st).map(|x| x.1).unwrap_or(st), p["note"].as_str().filter(|n| !n.is_empty()).map(|n| format!(" ({n})")).unwrap_or_default()));
+        }
+    }
+    let qa_ok = phase_state(conn, id, "qa") == "approved";
+    for p in &ps {
+        let n = p["position"].as_i64().unwrap_or(0);
+        let un = unresolved(p["claims"].as_array().map(|a| a.as_slice()).unwrap_or(&[]));
+        let mut parts = vec![];
+        if p["copy"]["instagram"].as_str().unwrap_or("").is_empty() && p["copy"]["facebook"].as_str().unwrap_or("").is_empty() {
+            parts.push("no caption".to_string());
+        }
+        if !un.is_empty() {
+            parts.push(format!("{} fact(s) to confirm", un.len()));
+        }
+        let unpub: Vec<&str> = PLATFORMS.iter().filter(|pl| !matches!(publication_state(p, pl).as_str(), "verified")).cloned().collect();
+        if !unpub.is_empty() {
+            parts.push(format!("not yet verified on {}", unpub.join(" and ")));
+        }
+        if !qa_ok {
+            parts.push("waiting for quality control".into());
+        }
+        if !parts.is_empty() {
+            lines.push(format!("Piece {n}: {}", parts.join(", ")));
+        }
+    }
+    if lines.is_empty() { "Nothing is pending: every phase is approved and every publication is verified.".into() } else { lines.join("\n") }
+}
+
+const STATE_WORDS: &[(&str, &str)] = &[("pending", "not started"), ("running", "running"), ("review", "waiting for you"), ("approved", "approved"), ("rejected", "rejected"), ("failed", "failed"), ("blocked", "blocked")];
+
+/// Creates one campaign from an instruction. Roots default to the project's remembered folders.
+/// Returns the campaign id and whether the inventory can start now.
+pub fn start_campaign(conn: &Connection, project_id: &str, brief: &str, roots: Vec<String>) -> Result<(String, String), String> {
+    let pname: String = conn.query_row("SELECT name FROM projects WHERE id = ?1", params![project_id], |r| r.get(0)).unwrap_or_default();
+    let title = format!("{} · {}", pname, brief.chars().take(60).collect::<String>());
+    let id = create(conn, Some(project_id), &title, brief, roots)?;
+    Ok((id, pname))
+}
+
+/// A short description of what Studio OS already knows, so nothing is asked twice.
+fn context_line(conn: &Connection, project_id: &str, id: &str) -> String {
+    let docs: i64 = conn.query_row("SELECT COUNT(*) FROM context_items WHERE project_id = ?1 AND review_status = 'approved' AND kind = 'doc'", params![project_id], |r| r.get(0)).unwrap_or(0);
+    let earlier: Vec<String> = conn.prepare("SELECT title FROM campaigns WHERE project_id = ?1 AND id != ?2 ORDER BY created_at DESC LIMIT 3").and_then(|mut s| s.query_map(params![project_id, id], |r| r.get::<_, String>(0)).map(|it| it.flatten().collect())).unwrap_or_default();
+    let brand = campaign_row(conn, id).and_then(|c| c["config"]["brand_json"].as_str().map(|s| !s.is_empty())).unwrap_or(false);
+    format!("Approved client documents available: {docs}. Brand values file: {}. Earlier campaigns for this client: {}.", if brand { "set" } else { "not set (using what the approved documents say)" }, if earlier.is_empty() { "none".to_string() } else { earlier.join("; ") })
+}
+
+pub struct ChatReply {
+    pub text: String,
+    pub start_inventory: Option<String>,
+    pub campaign: Option<String>,
+}
+
+/// Reception understands a campaign: it creates one, resumes the one that exists, pauses, answers what is pending,
+/// and records a revision of one piece. Returns None when the message is not about a campaign.
+pub fn handle_chat(conn: &Connection, project_id: Option<&str>, text: &str) -> Option<ChatReply> {
+    let t = text.to_lowercase();
+    let about_campaign = t.contains("campaña") || t.contains("campaign");
+    let existing = latest_campaign(conn, project_id);
+    let reply = |text: String, campaign: Option<String>| Some(ChatReply { text, start_inventory: None, campaign });
+    if let Some(c) = &existing {
+        let id = c["id"].as_str().unwrap_or("").to_string();
+        let title = c["title"].as_str().unwrap_or("").to_string();
+        let has = |ws: &[&str]| ws.iter().any(|w| t.contains(w));
+        if about_campaign && has(&["pausa", "pause", "detén", "deten ", "para la"]) && c["state"] == "active" {
+            let _ = conn.execute("UPDATE campaigns SET state='paused', updated_at=?2 WHERE id=?1", params![id, db::now()]);
+            return reply(format!("Campaign paused: {title}. Nothing is lost; say \"reanuda la campaña\" to continue."), Some(id));
+        }
+        if about_campaign && has(&["reanuda", "resume", "continúa la", "continua la", "sigue con la"]) && c["state"] == "paused" {
+            let _ = conn.execute("UPDATE campaigns SET state='active', updated_at=?2 WHERE id=?1", params![id, db::now()]);
+            return reply(format!("Campaign resumed: {title}.\n{}", pending_summary(conn, &id)), Some(id));
+        }
+        if has(&["queda pendiente", "qué falta", "que falta", "pendiente para publicar", "what is pending", "what's pending", "what is left", "what remains"]) {
+            return reply(format!("{title}\n{}", pending_summary(conn, &id)), Some(id));
+        }
+        if has(&["revisa los captions", "revisa los textos", "review the captions", "review captions", "revisar los captions"]) {
+            let ps = pieces(conn, &id);
+            let mut lines = vec![];
+            for p in &ps {
+                let un = unresolved(p["claims"].as_array().map(|a| a.as_slice()).unwrap_or(&[]));
+                let have = ["instagram", "facebook"].iter().filter(|k| !p["copy"][**k].as_str().unwrap_or("").is_empty()).count();
+                lines.push(format!("Piece {}: {} caption(s), {} fact(s) to confirm", p["position"], have, un.len()));
+            }
+            return reply(format!("Captions for {title}. Open Campaigns > pieces to approve each one; I do not approve them for you.\n{}", if lines.is_empty() { "There are no pieces yet.".to_string() } else { lines.join("\n") }), Some(id));
+        }
+        if piece_from_text(text, pieces(conn, &id).len()).is_some() && has(&["cambia", "cambiar", "change", "empieza", "demasiado", "too ", "más ", "mas ", "quiero que", "i want", "acorta", "alarga", "shorter", "longer"]) {
+            return match revise(conn, &id, text) {
+                Ok(r) => reply(format!("Revision recorded on piece {} only (spec v{}). The other pieces and earlier approvals are untouched. Quality control has to run again for that piece.", r["piece"], r["new_spec_version"]), Some(id)),
+                Err(e) => reply(e, Some(id)),
+            };
+        }
+    }
+    if is_campaign_request(text) {
+        let pid = project_id?;
+        let wants_new = t.contains("nueva campaña") || t.contains("new campaign") || t.contains("otra campaña");
+        if let Some(c) = existing.filter(|c| c["project_id"].as_str() == Some(pid) && !wants_new) {
+            let id = c["id"].as_str().unwrap_or("").to_string();
+            return reply(format!("There is already an open campaign for this client: {}. I did not create a second one.\n{}\nSay \"nueva campaña\" if you really want another.", c["title"].as_str().unwrap_or(""), pending_summary(conn, &id)), Some(id));
+        }
+        let (id, pname) = match start_campaign(conn, pid, text, vec![]) {
+            Ok(v) => v,
+            Err(e) => return reply(format!("I could not create the campaign: {e}"), None),
+        };
+        let roots = campaign_row(conn, &id).map(|c| roots_of(&c["config"])).unwrap_or_default();
+        let mut msg = format!("Campaign created for {pname}. {}\nPhases: inventory, creative direction (you approve the plan), editing, quality control (you review the videos), social copy with fact checks, and guided publication (you approve each one).\n", context_line(conn, pid, &id));
+        if roots.is_empty() {
+            msg.push_str("The only thing I need is the folder with the client's videos: Video Production > Campaigns > Select video folder.");
+            return reply(msg, Some(id));
+        }
+        let bad: Vec<String> = roots.iter().map(|r| folder_info(r)).filter(|i| i["available"] != true).map(|i| format!("{}: {}", i["name"].as_str().unwrap_or(""), i["problem"].as_str().unwrap_or(""))).collect();
+        if !bad.is_empty() {
+            msg.push_str(&format!("I could not start the inventory. {}", bad.join(" ")));
+            return reply(msg, Some(id));
+        }
+        msg.push_str(&format!("Dante is starting the technical inventory of {} folder(s), read-only. It does not watch or transcribe anything. You will see it in Video Production > Campaigns.", roots.len()));
+        return Some(ChatReply { text: msg, start_inventory: Some(id.clone()), campaign: Some(id) });
+    }
+    None
+}
+
+pub fn start_inventory(app: &tauri::AppHandle, id: &str) -> Result<(), String> {
+    let c = { let db = app.state::<Db>(); let conn = db.0.lock().map_err(|e| e.to_string())?; campaign_row(&conn, id).ok_or("campaign not found")? };
+    run_inventory(app.clone(), id.to_string(), c).map(|_| ())
+}
+
+/// The same path as Reception, from the Campaigns tab: one instruction, the project's folders, inventory started.
+#[tauri::command]
+pub fn campaign_start(app: tauri::AppHandle, db: State<Db>, project_id: String, brief: String, media_roots: Vec<String>) -> Result<Value, String> {
+    let (id, roots) = {
+        let conn = db.0.lock().map_err(|e| e.to_string())?;
+        let (id, _) = start_campaign(&conn, &project_id, brief.trim(), media_roots)?;
+        let roots = campaign_row(&conn, &id).map(|c| roots_of(&c["config"])).unwrap_or_default();
+        if let Some(p) = campaign_row(&conn, &id).and_then(|c| c["project_id"].as_str().map(String::from)) {
+            let mut reg = registered_folders(&conn, &p);
+            for r in &roots { if !reg.contains(r) { reg.push(r.clone()); } }
+            db::set_setting(&conn, &folders_key(&p), &json!(reg).to_string());
+        }
+        (id, roots)
+    };
+    let mut started = false;
+    let mut problem: Option<String> = None;
+    if roots.is_empty() {
+        problem = Some("Select the folder with the videos to start the inventory.".into());
+    } else {
+        match start_inventory(&app, &id) { Ok(_) => started = true, Err(e) => problem = Some(e) }
+    }
+    notify(&app, &id);
+    Ok(json!({"id": id, "inventory_started": started, "problem": problem}))
+}
+
+// ---------------------------------------------------------------------------------------
+// What the screen needs: who does what, what happened, what a piece looks like
+// ---------------------------------------------------------------------------------------
+
+fn short(s: &str, n: usize) -> String {
+    let t: String = s.chars().take(n).collect();
+    if s.chars().count() > n { format!("{t}...") } else { t }
+}
+
+/// Events come from rows that exist: executions, phase history, publications. Nothing is invented.
+pub fn activity_feed(conn: &Connection, id: &str) -> Vec<Value> {
+    let mut ev: Vec<(String, String, String)> = vec![];
+    if let Some(c) = campaign_row(conn, id) {
+        ev.push((c["created_at"].as_str().unwrap_or("").into(), "Nora".into(), format!("Campaign created: {}", short(c["title"].as_str().unwrap_or(""), 80))));
+    }
+    for p in phases(conn, id) {
+        let ph = p["phase"].as_str().unwrap_or("");
+        let agent = PHASE_AGENT.iter().find(|x| x.0 == ph).map(|x| x.2).unwrap_or("Studio");
+        let label = PHASES.iter().find(|x| x.0 == ph).map(|x| x.2).unwrap_or(ph);
+        for h in p["history"].as_array().cloned().unwrap_or_default() {
+            ev.push((h["at"].as_str().unwrap_or("").into(), agent.into(), format!("{label}: attempt {} ended as {}. It stays in the history.", h["attempt"], h["state"].as_str().unwrap_or(""))));
+        }
+        let mut eids: Vec<String> = p["history"].as_array().cloned().unwrap_or_default().iter().filter_map(|h| h["execution_id"].as_str().map(String::from)).collect();
+        if let Some(e) = p["execution_id"].as_str() { eids.push(e.to_string()); }
+        for e in eids {
+            let steps: String = conn.query_row("SELECT steps FROM executions WHERE id = ?1", params![e], |r| r.get(0)).unwrap_or_else(|_| "[]".into());
+            for sv in serde_json::from_str::<Vec<Value>>(&steps).unwrap_or_default() {
+                let d = sv["detail"].as_str().unwrap_or("");
+                if !d.is_empty() && matches!(sv["stage"].as_str(), Some("scan") | Some("probe") | Some("qa") | Some("deliverable") | Some("validation") | Some("context")) {
+                    ev.push((sv["at"].as_str().unwrap_or("").into(), agent.into(), short(d, 140)));
+                }
+            }
+        }
+        let st = p["state"].as_str().unwrap_or("");
+        let note = p["note"].as_str().unwrap_or("");
+        let text = match st {
+            "blocked" => Some(format!("{label} is blocked: {}", short(note, 160))),
+            "review" => Some(format!("Waiting for your approval: {label}")),
+            "failed" => Some(format!("{label} failed: {}", short(note, 160))),
+            "approved" => Some(format!("{label} approved{}", if note.is_empty() { String::new() } else { format!(". {}", short(note, 120)) })),
+            "rejected" => Some(format!("{label} rejected. A new attempt keeps this one.")),
+            _ => None,
+        };
+        if let Some(t) = text { ev.push((p["updated_at"].as_str().unwrap_or("").into(), agent.into(), t)); }
+    }
+    for pc in pieces(conn, id) {
+        for pl in PLATFORMS {
+            for h in pc["publications"][*pl]["history"].as_array().cloned().unwrap_or_default() {
+                ev.push((h["at"].as_str().unwrap_or("").into(), "You".into(), format!("Piece {}, {}: {}", pc["position"], pl, h["action"].as_str().unwrap_or("").replace('_', " "))));
+            }
+        }
+        for h in pc["spec_history"].as_array().cloned().unwrap_or_default() {
+            if h["reason"].is_string() {
+                ev.push((h["at"].as_str().unwrap_or("").into(), "You".into(), format!("Piece {}: {} (spec v{} kept)", pc["position"], h["reason"].as_str().unwrap_or(""), h["version"])));
+            }
+        }
+    }
+    ev.sort_by(|a, b| b.0.cmp(&a.0));
+    ev.dedup_by(|a, b| a.0 == b.0 && a.2 == b.2);
+    ev.into_iter().take(80).map(|(at, who, text)| json!({"at": at, "who": who, "text": text})).collect()
+}
+
+/// Per phase: who is responsible, what goes in, what comes out, what blocks it.
+pub fn phase_detail(conn: &Connection, id: &str, c: &Value, p: &Value) -> Value {
+    let ph = p["phase"].as_str().unwrap_or("");
+    let agent = PHASE_AGENT.iter().find(|x| x.0 == ph).map(|x| json!({"id": x.1, "name": x.2})).unwrap_or(Value::Null);
+    let inputs: Vec<String> = match ph {
+        "inventory" => roots_of(&c["config"]).iter().map(|r| format!("Folder: {r}")).collect(),
+        "creative" => vec!["Campaign brief".into(), "Technical inventory summary".into(), "Approved client documents and shared memory".into()],
+        "edit" => vec!["Approved creative plan".into(), "Piece specs (versioned)".into(), "Brand values file".into()],
+        "qa" => vec!["Exported videos".into()],
+        "copy" => vec!["Approved pieces".into(), "Approved client documents".into()],
+        _ => vec!["Approved captions and verified QA".into()],
+    };
+    let blocked_by: Vec<String> = deps(ph).iter().filter(|d| phase_state(conn, id, d) != "approved").map(|d| format!("needs {d} approved first")).collect();
+    let mut evidence: Vec<Value> = vec![];
+    if let Some(e) = p["execution_id"].as_str() {
+        let ev: String = conn.query_row("SELECT evidence FROM executions WHERE id = ?1", params![e], |r| r.get(0)).unwrap_or_else(|_| "[]".into());
+        for x in serde_json::from_str::<Vec<Value>>(&ev).unwrap_or_default().into_iter().take(6) {
+            evidence.push(json!({"label": x["label"], "path": x["path"]}));
+        }
+    }
+    json!({"agent": agent, "inputs": inputs, "blocked_by": blocked_by, "evidence": evidence})
+}
+
+/// Thumbnail, duration and format of an export, plus permission for the player to read exactly that file.
+#[tauri::command]
+pub fn campaign_piece_media(app: tauri::AppHandle, db: State<Db>, piece_id: String, path: Option<String>) -> Result<Value, String> {
+    let (cid, p) = { let conn = db.0.lock().map_err(|e| e.to_string())?; piece_by_id(&conn, &piece_id).ok_or("piece not found")? };
+    let mut allowed: Vec<String> = p["export_path"].as_str().map(|s| vec![s.to_string()]).unwrap_or_default();
+    for h in p["spec_history"].as_array().cloned().unwrap_or_default() {
+        if let Some(e) = h["export_path"].as_str() { allowed.push(e.to_string()); }
+    }
+    let target = path.unwrap_or_else(|| allowed.first().cloned().unwrap_or_default());
+    if !allowed.contains(&target) || !Path::new(&target).is_file() {
+        return Err("this piece has no export available".into());
+    }
+    let probe = vt::ffprobe(Path::new(&target))?;
+    let sig = file_sig(&target);
+    let thumb = cdir(&cid).join("piece-thumbs").join(format!("{}-{}.jpg", piece_id, crate::memory::slug(&sig)));
+    if !thumb.is_file() {
+        if let Some(ffm) = vt::ffmpeg_bin() {
+            let _ = std::fs::create_dir_all(thumb.parent().unwrap());
+            let t = format!("{:.2}", (probe.duration * 0.15).max(0.0));
+            let _ = exec::run_cmd(Path::new("/"), &ffm, &["-y", "-v", "error", "-ss", &t, "-i", &target, "-frames:v", "1", "-vf", "scale=360:-2", "-q:v", "5", &thumb.to_string_lossy()], 60);
+        }
+    }
+    app.asset_protocol_scope().allow_file(&target).map_err(|e| e.to_string())?;
+    let (w, h) = probe.display();
+    Ok(json!({"path": target, "thumb": if thumb.is_file() { Some(thumb.to_string_lossy().to_string()) } else { None }, "duration": probe.duration, "width": w, "height": h, "fps": probe.fps,
+              "size": std::fs::metadata(&target).map(|m| m.len()).unwrap_or(0)}))
 }
 
 #[cfg(test)]
@@ -1335,7 +1728,7 @@ mod tests {
     #[test]
     fn creating_a_campaign_makes_ordered_phases_and_remembers_nothing_it_was_not_told() {
         let (_d, c) = conn();
-        let id = create(&c, Some("p1"), "Summer reels", "six reels", None).unwrap();
+        let id = create(&c, Some("p1"), "Summer reels", "six reels", vec![]).unwrap();
         let ph = phases(&c, &id);
         assert_eq!(ph.iter().map(|p| p["phase"].as_str().unwrap()).collect::<Vec<_>>(), vec!["inventory", "creative", "edit", "qa", "copy", "publish"]);
         assert_eq!(campaign_row(&c, &id).unwrap()["client_id"], "c1");
@@ -1348,7 +1741,7 @@ mod tests {
     #[test]
     fn a_retry_keeps_the_earlier_attempt_artifacts_and_approvals() {
         let (_d, c) = conn();
-        let id = create(&c, Some("p1"), "t", "b", None).unwrap();
+        let id = create(&c, Some("p1"), "t", "b", vec![]).unwrap();
         assert_eq!(begin_attempt(&c, &id, "inventory"), 1);
         add_artifact(&c, &id, "inventory", "inv v1", "/x/inv1.md", "report", 1);
         set_phase(&c, &id, "inventory", "failed", Some("volume not mounted"));
@@ -1465,7 +1858,7 @@ mod tests {
     #[test]
     fn a_revision_changes_one_piece_and_keeps_its_history_and_the_others() {
         let (_d, c) = conn();
-        let id = create(&c, Some("p1"), "t", "b", None).unwrap();
+        let id = create(&c, Some("p1"), "t", "b", vec![]).unwrap();
         for n in 1..=3 {
             add_piece(&c, &id, n, &format!("Piece {n}"), "");
         }
@@ -1511,5 +1904,80 @@ mod tests {
         assert!(md.contains("transcription"));
         let s = inventory_summary(&json!({"files_found": 2, "total_seconds": 60.0, "by_folder": [], "clips": [{"path": "a.mov", "duration": 30.0, "orientation": "vertical", "creation_time": null}]}), 5);
         assert!(s.starts_with("Technical inventory only"));
+    }
+
+    #[test]
+    fn folder_info_explains_a_missing_volume_and_counts_without_reading_videos() {
+        let i = folder_info("/Volumes/NoSuchDisk123/clips");
+        assert_eq!(i["available"], false);
+        assert!(i["problem"].as_str().unwrap().contains("NoSuchDisk123") && i["problem"].as_str().unwrap().contains("not mounted"));
+        assert!(folder_info("/tmp/definitely/not/here")["problem"].as_str().unwrap().contains("not available"));
+        let d = std::env::temp_dir().join(format!("sos_fi_{}", uid()));
+        std::fs::create_dir_all(d.join("a")).unwrap();
+        std::fs::write(d.join("a/x.mp4"), vec![0u8; 2048]).unwrap();
+        std::fs::write(d.join("note.txt"), "t").unwrap();
+        let i = folder_info(d.to_str().unwrap());
+        assert_eq!((i["available"].clone(), i["videos"].clone(), i["bytes"].clone()), (json!(true), json!(1), json!(2048)));
+    }
+
+    #[test]
+    fn several_folders_make_one_report_and_old_single_root_configs_still_work() {
+        let r = |n: i64| json!({"files_found": n, "probed_now": n, "reused_from_cache": 0, "unreadable": 0, "errors": [], "total_seconds": 10.0, "with_no_audio": 0, "interrupted": false, "by_folder": [{"folder": "sub", "clips": n, "seconds": 10.0}],
+            "by_format": [{"format": "1080x1920 vertical 30 fps h264", "clips": n}], "probable_duplicates": [], "thumbnails": n, "thumbnails_made_now": 0, "clips": [{"path": "sub/a.mov", "duration": 5.0}], "not_done": ["transcription"]});
+        let m = merge_inventories(vec![("Mayo".into(), r(2)), ("Junio".into(), r(3))]);
+        assert_eq!(m["files_found"], 5);
+        assert_eq!(m["by_format"][0]["clips"], 5);
+        assert_eq!(m["clips"][1]["path"], "Junio/sub/a.mov");
+        assert_eq!(roots_of(&json!({"media_root": "/x"})), vec!["/x".to_string()]);
+        assert_eq!(roots_of(&json!({"media_roots": ["/a", "/b"], "media_root": "/x"})).len(), 2);
+    }
+
+    #[test]
+    fn reception_creates_once_resumes_pauses_answers_and_revises() {
+        let (_d, c) = conn();
+        let dir = std::env::temp_dir().join(format!("sos_chat_{}", uid()));
+        std::fs::create_dir_all(&dir).unwrap();
+        db::set_setting(&c, "media_folders:p1", &json!([dir.to_str().unwrap()]).to_string());
+        let r = handle_chat(&c, Some("p1"), "Prepara seis reels para Synthetic Client").unwrap();
+        let id = r.campaign.clone().unwrap();
+        assert_eq!(r.start_inventory.as_deref(), Some(id.as_str()), "the remembered folder is used and the inventory starts");
+        assert!(!r.text.contains("Select video folder"), "no folder question when the folder is known");
+        let again = handle_chat(&c, Some("p1"), "Prepara seis reels para Synthetic Client").unwrap();
+        assert!(again.start_inventory.is_none() && again.text.contains("already an open campaign"));
+        assert_eq!(c.query_row("SELECT COUNT(*) FROM campaigns", [], |r| r.get::<_, i64>(0)).unwrap(), 1, "no duplicate");
+        assert!(handle_chat(&c, Some("p1"), "Pausa la campaña").unwrap().text.contains("paused"));
+        assert_eq!(campaign_row(&c, &id).unwrap()["state"], "paused");
+        assert!(handle_chat(&c, None, "Reanuda la campaña").unwrap().text.contains("resumed"));
+        assert!(handle_chat(&c, Some("p1"), "¿Qué queda pendiente para publicar?").unwrap().text.contains("Media inventory"));
+        for n in 1..=3 { add_piece(&c, &id, n, &format!("Piece {n}"), ""); }
+        let rv = handle_chat(&c, Some("p1"), "Cambia el segundo vídeo, empieza demasiado lento").unwrap();
+        assert!(rv.text.contains("piece 2"), "{}", rv.text);
+        assert_eq!(pieces(&c, &id)[1]["spec_version"], 2);
+        assert!(handle_chat(&c, Some("p1"), "What is the state of the project?").is_none(), "other messages are not hijacked");
+    }
+
+    #[test]
+    fn a_campaign_without_a_folder_asks_only_for_the_folder_and_an_unmounted_volume_blocks_the_inventory() {
+        let (_d, c) = conn();
+        let r = handle_chat(&c, Some("p1"), "Quiero preparar reels de 2026").unwrap();
+        assert!(r.start_inventory.is_none() && r.text.contains("Select video folder"));
+        let (_d2, c2) = conn();
+        db::set_setting(&c2, "media_folders:p1", &json!(["/Volumes/NoSuchDisk123/x"]).to_string());
+        let r = handle_chat(&c2, Some("p1"), "Prepara reels de 2026").unwrap();
+        assert!(r.start_inventory.is_none() && r.text.contains("not mounted"), "{}", r.text);
+    }
+
+    #[test]
+    fn the_activity_feed_only_reports_what_the_database_holds() {
+        let (_d, c) = conn();
+        let id = create(&c, Some("p1"), "t", "b", vec![]).unwrap();
+        let f = activity_feed(&c, &id);
+        assert!(f.iter().any(|e| e["text"].as_str().unwrap().contains("blocked") && e["text"].as_str().unwrap().contains("video.montaje")), "the Productora block is reported: {f:?}");
+        assert!(!f.iter().any(|e| e["text"].as_str().unwrap().contains("inventory complete")));
+        begin_attempt(&c, &id, "inventory");
+        set_phase(&c, &id, "inventory", "failed", Some("volume gone"));
+        begin_attempt(&c, &id, "inventory");
+        let f = activity_feed(&c, &id);
+        assert!(f.iter().any(|e| e["text"].as_str().unwrap().contains("attempt 1 ended as failed")), "{f:?}");
     }
 }
