@@ -215,9 +215,9 @@ struct Playbook {
 
 const PLAYBOOKS: &[Playbook] = &[
     Playbook { id: "game.hub_status", department: "game", title: "Hub and repository status check", summary: "Reads the existing Hub queue, workers and pending reviews through the project's own tool, and the repository state. Writes nothing to the repository.", adapter: Some("cuentacolores"), needs_input: false, sections: &["Summary", "Hub and queue", "Repository state", "What needs a human decision", "Not checked"], complexity: "medium" },
-    Playbook { id: "clients.report_analysis", department: "clients", title: "Analyse the client's reports", summary: "Analyses the approved reports and documents of this client (for example the SEO reports). Every number must come from them.", adapter: Some("folder"), needs_input: true, sections: &["Summary", "Findings", "Evidence", "Risks and open questions", "Suggested next steps"], complexity: "high" },
-    Playbook { id: "clients.proposal_draft", department: "clients", title: "Draft a proposal or commercial document", summary: "Drafts from approved client knowledge. Prices, dates and commitments that the knowledge does not contain stay as [TODO]. Never sent.", adapter: Some("folder"), needs_input: true, sections: &["Summary", "Draft", "Open items", "Sources used"], complexity: "high" },
-    Playbook { id: "clients.followups", department: "clients", title: "Prepare tasks and follow-ups", summary: "Lists follow-ups and tasks implied by approved client knowledge, with source and date. Nothing is sent or scheduled.", adapter: Some("folder"), needs_input: false, sections: &["Summary", "Follow-ups", "Waiting on the client", "Sources used"], complexity: "medium" },
+    Playbook { id: "clients.report_analysis", department: "clients", title: "Analyse the client's reports", summary: "Analyses the approved reports and documents of this client (for example the SEO reports). Every number must come from them.", adapter: Some("folder"), needs_input: false, sections: &["Summary|Resumen", "Findings|Hallazgos", "Evidence|Evidencia", "Risks and open questions|Riesgos|Preguntas abiertas", "Suggested next steps|Siguientes pasos|Próximos pasos|Proximos pasos"], complexity: "high" },
+    Playbook { id: "clients.proposal_draft", department: "clients", title: "Draft a proposal or commercial document", summary: "Drafts from approved client knowledge. Prices, dates and commitments that the knowledge does not contain stay as [TODO]. Never sent.", adapter: Some("folder"), needs_input: true, sections: &["Summary|Resumen", "Draft|Borrador", "Open items|Pendientes|Puntos abiertos", "Sources used|Fuentes"], complexity: "high" },
+    Playbook { id: "clients.followups", department: "clients", title: "Prepare tasks and follow-ups", summary: "Lists follow-ups and tasks implied by approved client knowledge, with source and date. Nothing is sent or scheduled.", adapter: Some("folder"), needs_input: false, sections: &["Summary|Resumen", "Follow-ups|Seguimiento|Tareas", "Waiting on the client|Pendiente del cliente|A la espera", "Sources used|Fuentes"], complexity: "medium" },
     Playbook { id: "design.skill_review", department: "design", title: "Review with a Criterio skill", summary: "Runs one Criterio skill (critique, accessibility, design system and others) as a method on the material you paste or a URL. Output must follow the skill's own output format.", adapter: None, needs_input: true, sections: &[], complexity: "high" },
     Playbook { id: "web.inspect", department: "design", title: "Inspect a website", summary: "Opens a URL in a headless browser, saves screenshots, and collects page facts (status, title, headings, images without alt text, links). No form is submitted.", adapter: None, needs_input: true, sections: &[], complexity: "low" },
 ];
@@ -710,8 +710,8 @@ fn clients_work(app: &tauri::AppHandle, id: &str, pb: &Playbook, ctx: &Ctx, proj
     };
     let m = model.ok_or(("provider".to_string(), "no model".to_string()))?;
     let prompt = format!(
-        "You are {persona}, working for the client project in Studio OS.\n{rules}\nTASK: {task}\nREQUEST FROM THE STUDIO OWNER: {req}\nHeadings to use, in this order: {heads}.\n\n{material}",
-        persona = ctx.persona, rules = HOUSE_RULES, task = task, req = if request.is_empty() { "(none beyond the task)" } else { request }, heads = pb.sections.join(", "), material = material
+        "You are {persona}, working for the client project in Studio OS.\n{rules}\nTASK: {task}\nREQUEST FROM THE STUDIO OWNER: {req}\nHeadings to use, in this order, as markdown headings (## ...). Where two forms are given, use the one in the language of your answer: {heads}.\n\n{material}",
+        persona = ctx.persona, rules = HOUSE_RULES, task = task, req = if request.is_empty() { "(none beyond the task)" } else { request }, heads = pb.sections.iter().map(|s| s.replace('|', " / ")).collect::<Vec<_>>().join(", "), material = material
     );
     let tr = call_model(app, id, m, &prompt, 900)?;
     let evidence: Vec<Value> = used.iter().map(|d| json!({"label": d.0, "kind": "source", "text": format!("file date {}; {} characters given to the model", d.1, d.2.chars().count())})).collect();
@@ -881,10 +881,16 @@ pub fn page_facts(html: &str) -> Value {
 }
 
 fn inspect_url(app: &tauri::AppHandle, id: &str, url: &str) -> Result<(String, Vec<Value>, String), (String, String)> {
+    let dir = deliverables_dir().join(id);
+    let r = inspect_core(&dir, url)?;
+    step(app, id, "tools", "done", &format!("{} screenshots and page facts collected", r.1.iter().filter(|e| e["kind"] == "screenshot").count()));
+    Ok(r)
+}
+
+pub fn inspect_core(dir: &Path, url: &str) -> Result<(String, Vec<Value>, String), (String, String)> {
     let pw = tool_path("playwright").ok_or(("tools".to_string(), "Playwright was not found".to_string()))?;
     let curl = tool_path("curl").ok_or(("tools".to_string(), "curl was not found".to_string()))?;
-    let dir = deliverables_dir().join(id);
-    std::fs::create_dir_all(&dir).map_err(|e| ("tools".to_string(), e.to_string()))?;
+    std::fs::create_dir_all(dir).map_err(|e| ("tools".to_string(), e.to_string()))?;
     let cwd = std::env::temp_dir();
     let mut evidence = vec![];
     let mut shots = vec![];
@@ -904,7 +910,6 @@ fn inspect_url(app: &tauri::AppHandle, id: &str, url: &str) -> Result<(String, V
     let facts = page_facts(&html);
     let text = format!("HTTP status and final URL: {status}\nScreenshots saved: {}\n{}", shots.join(", "), serde_json::to_string_pretty(&facts).unwrap_or_default());
     evidence.push(json!({"label": "Page facts", "kind": "tool_output", "text": text.clone()}));
-    step(app, id, "tools", "done", &format!("{} screenshots and page facts collected", shots.len()));
     Ok((text, evidence, html.chars().take(6000).collect()))
 }
 
@@ -1008,6 +1013,25 @@ mod tests {
     }
 
     #[test]
+    fn real_criterio_skills_parse_when_present() {
+        let Some(home) = std::env::var_os("HOME") else { return };
+        let dir = Path::new(&home).join("UX-AI/ux-ai/skills");
+        let Ok(rd) = std::fs::read_dir(&dir) else { return };
+        let (mut n, mut with_output) = (0, 0);
+        for e in rd.flatten() {
+            let p = e.path().join("SKILL.md");
+            if let Ok(t) = std::fs::read_to_string(&p) {
+                let s = parse_skill(&t);
+                assert!(!s.name.is_empty(), "{} has no name", p.display());
+                n += 1;
+                if !s.output_labels.is_empty() { with_output += 1; }
+            }
+        }
+        eprintln!("parsed {n} skills, {with_output} with output labels");
+        assert!(n == 0 || with_output > n / 3);
+    }
+
+    #[test]
     fn page_facts_are_measured_from_html() {
         let html = "<html lang=\"es\"><head><title>Hola</title><meta name=\"description\" content=\"Desc\"><meta name=\"viewport\" content=\"w\"></head><body><h1>Uno</h1><img src=a><img src=b alt=\"x\"><a href=/>x</a></body></html>";
         let f = page_facts(html);
@@ -1028,6 +1052,19 @@ mod tests {
         assert!(f.contains("Worker rayito: online (idle), PAUSED, 2 capabilities"));
         assert!(f.contains("Pendientes de revisar en cocina-demo (18)"));
         assert!(f.contains("2 changed or untracked paths"));
+    }
+
+    #[test]
+    #[ignore = "needs network and Playwright"]
+    fn website_inspection_end_to_end() {
+        let dir = std::env::temp_dir().join(format!("sos_inspect_{}", uid()));
+        let (facts, ev, html) = inspect_core(&dir, "https://example.com").unwrap();
+        assert!(facts.contains("HTTP status and final URL: 200"));
+        assert!(facts.contains("Example Domain"));
+        assert_eq!(ev.iter().filter(|e| e["kind"] == "screenshot").count(), 2);
+        assert!(ev.iter().all(|e| e["path"].is_null() || Path::new(e["path"].as_str().unwrap()).is_file()));
+        assert!(html.contains("<title"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

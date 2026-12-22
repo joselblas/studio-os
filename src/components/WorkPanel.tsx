@@ -49,6 +49,7 @@ function Shot({ path }: { path: string }) {
 function ExecCard({ e, onReview }: { e: Exec; onReview: (id: string, d: "approved" | "rejected", note: string) => void }) {
   const [open, setOpen] = useState(e.state === "review_requested");
   const [note, setNote] = useState("");
+  useEffect(() => { if (e.state === "review_requested") setOpen(true); }, [e.state]);
   const v = e.validation ?? {};
   return (
     <div className={`work-card work-${e.state}`}>
@@ -86,8 +87,6 @@ function ExecCard({ e, onReview }: { e: Exec; onReview: (id: string, d: "approve
                 {(v.style_fixed ?? []).length > 0 && <span className="cap-ev">Style fixed: {v.style_fixed!.join("; ")}</span>}
                 {(v.checks ?? []).map((c, i) => <span key={i} className={c.ok ? "cap-ev" : "work-warn"}>{c.ok ? "ok" : "failed"}: {c.name} ({c.detail})</span>)}
               </div>
-              <div className="work-deliverable"><Markdown text={e.deliverable} /></div>
-              {e.evidence.filter((x) => x.kind === "screenshot" && x.path).map((x, i) => <Shot key={i} path={x.path!} />)}
             </>
           )}
           {e.state === "review_requested" && (
@@ -97,6 +96,12 @@ function ExecCard({ e, onReview }: { e: Exec; onReview: (id: string, d: "approve
               <button className="btn ghost small" onClick={() => onReview(e.id, "rejected", note)}>Reject</button>
               <span className="cap-ev">Approving records your decision. Nothing is sent, published, committed or integrated.</span>
             </div>
+          )}
+          {e.deliverable && (
+            <>
+              <div className="work-deliverable"><Markdown text={e.deliverable} /></div>
+              {e.evidence.filter((x) => x.kind === "screenshot" && x.path).map((x, i) => <Shot key={i} path={x.path!} />)}
+            </>
           )}
           {e.review_note && <div className="cap-ev">Review note: {e.review_note}</div>}
         </div>
@@ -150,7 +155,7 @@ export function WorkPanel({ department, projectId, showToast }: { department: st
             {playbooks.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
           </select>
           {cur && <div className="cap-desc">{cur.summary}</div>}
-          {cur?.needs_input && <textarea rows={3} value={request} onChange={(e) => setRequest(e.target.value)} placeholder={cur.id === "web.inspect" ? "https://example.com" : cur.id === "design.skill_review" ? "Name the skill (for example critique or a11y-rules), add a URL or paste the material" : "What should be analysed or drafted?"} />}
+          {cur && cur.id !== "game.hub_status" && <textarea rows={3} value={request} onChange={(e) => setRequest(e.target.value)} placeholder={(cur.needs_input ? "" : "Optional: ") + (cur.id === "web.inspect" ? "https://example.com" : cur.id === "design.skill_review" ? "Name the skill (for example critique or a11y-rules), add a URL or paste the material" : "What should be analysed or drafted?")} />}
           {cur?.blockers.map((b, i) => <div key={i} className="work-warn">{b}</div>)}
           {approval && (
             <div className="work-approval">

@@ -56,7 +56,8 @@ pub fn looks_truncated(text: &str) -> Option<String> {
 /// Required `## ` headings for a structured deliverable. Returns the missing ones.
 pub fn missing_sections(text: &str, required: &[&str]) -> Vec<String> {
     let heads: Vec<String> = text.lines().filter(|l| l.trim_start().starts_with('#')).map(|l| l.trim_start_matches(|c| c == '#' || c == ' ').trim().to_lowercase()).collect();
-    required.iter().filter(|r| !heads.iter().any(|h| h.contains(&r.to_lowercase()))).map(|r| r.to_string()).collect()
+    // An entry can list alternatives ("Summary|Resumen") for deliverables written in another language.
+    required.iter().filter(|r| !r.split('|').any(|alt| heads.iter().any(|h| h.contains(&alt.trim().to_lowercase())))).map(|r| r.split('|').next().unwrap_or(r).to_string()).collect()
 }
 
 fn numbers(text: &str) -> HashSet<String> {
@@ -144,6 +145,7 @@ mod tests {
     #[test]
     fn sections_and_numbers() {
         assert_eq!(missing_sections("## Summary\ntext\n## Risks\n", &["summary", "next step"]), vec!["next step"]);
+        assert!(missing_sections("## Resumen\n## Hallazgos\n", &["Summary|Resumen", "Findings|Hallazgos"]).is_empty());
         let bad = unsupported_numbers("Traffic grew 45% to 1.280 sessions", "Sessions: 1.280. Growth 12%");
         assert_eq!(bad, vec!["45"]);
     }

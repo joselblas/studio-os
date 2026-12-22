@@ -40,6 +40,19 @@ CI runs the same three on every push and pull request.
   model when a request clearly matches; browser automation (Playwright) can be tested on demand.
   Nothing runs without a person approving external messages, publishing, commit or push,
   destructive changes or spending.
+- **Work (specialist executions)**: in Game Lab, Client Services, Design & Research and Media,
+  the Work tab starts a playbook. Each run records request, context, specialist, provider,
+  tools, execution, deliverable, validation and review, and stops for your approve or reject.
+  Real playbooks: Pixel reads the Cuentacolores Hub queue and workers through the project's own
+  tool and checks the repository did not change; Leo analyses, drafts and plans follow-ups from
+  approved client knowledge only; Vera applies a Criterio skill (parsed into its steps, rules and
+  output format) and can inspect a URL with Playwright, with desktop and mobile screenshots.
+  Model choice is by task: a weak local model is not used for hard work, and a stronger remote
+  free model is offered with its reason and needs your click. Client work defaults to local.
+- **Resources** (Studio tab): machines probed now (Rayito, Maxi), providers, agents, running work,
+  tools and workload. Nothing is simulated.
+- **Knowledge sources**: folders (text, Word, PDF text through PDFKit), and ChatGPT or Claude
+  `conversations.json` exports (or their zip). Everything arrives pending review.
 - **Projects with an adapter**: Cuentacolores is read from `~/Estudio/proyectos/cocina-demo`
   (read-only: Studio OS never writes, commits or pushes there). Its state, queue, visual
   production, development facts and knowledge are shown with the project's own claims kept
