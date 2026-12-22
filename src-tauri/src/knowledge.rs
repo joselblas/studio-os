@@ -397,7 +397,7 @@ const CONFIDENCES: &[&str] = &["high", "medium", "low", "unrated"];
 
 /// A person approves or rejects items, optionally correcting category and confidence.
 #[tauri::command]
-pub fn knowledge_review(db: State<Db>, ids: Vec<String>, status: String, category: Option<String>, confidence: Option<String>) -> Result<usize, String> {
+pub fn knowledge_review(app: tauri::AppHandle, db: State<Db>, ids: Vec<String>, status: String, category: Option<String>, confidence: Option<String>) -> Result<usize, String> {
     if !["approved", "rejected", "pending"].contains(&status.as_str()) {
         return Err("status must be approved, rejected or pending".into());
     }
@@ -420,6 +420,8 @@ pub fn knowledge_review(db: State<Db>, ids: Vec<String>, status: String, categor
             .map_err(|e| e.to_string())?;
         log_activity(&conn, pid.as_deref(), "context", id, &status, "human", json!({"category": category, "confidence": confidence}));
     }
+    drop(conn);
+    crate::memory::request_sync(&app);
     Ok(n)
 }
 

@@ -705,6 +705,19 @@ fn run_chat(app: tauri::AppHandle, thread_id: String, aid: String, department: S
         (route, pack.text, history, lab::rayito_url(&conn))
     };
     emit(&app, &thread_id, &aid, "pending", "preparing context");
+    // Shared memory: searched before the model runs, outside the database lock, for every executor alike.
+    let mut pack_text = pack_text;
+    {
+        let owner = route["owner_department"].as_str().unwrap_or(&department).to_string();
+        let lead = crate::memory::lead_agent(&app, &owner);
+        if department == "studio" {
+            let _ = app.emit("office://activity", json!({"agent": "nora", "state": "inspecting", "label": "Nora coordinates memory retrieval", "ok": null}));
+        }
+        if let Some((block, used)) = crate::memory::block(&app, &lead, route["project_id"].as_str(), &text) {
+            pack_text = format!("{block}\n{pack_text}");
+            route["memory"] = json!(used);
+        }
+    }
 
     let candidates: Vec<String> = route["models_considered"].as_array().map(|a| a.iter().filter_map(|m| m["model"].as_str().map(String::from)).collect()).unwrap_or_default();
     let mut skipped: Vec<Value> = vec![];

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
+import { MemoryPanel } from "./MemoryPanel";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -37,6 +38,8 @@ export function AiControl({ showToast }: { showToast: (m: string, e?: boolean) =
         </label>
         <p className="muted">Eligible today: {d.eligible.length} model(s) with a successful check and benchmark evidence. Models without Lab runs are only used when you choose them.</p>
       </div>
+
+      <MemoryPanel />
 
       <h3 className="aic-h">Providers</h3>
       <table className="aic-table">

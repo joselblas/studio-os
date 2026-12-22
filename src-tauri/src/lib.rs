@@ -3,6 +3,7 @@ mod agents;
 mod chat;
 mod quality;
 mod exec;
+mod memory;
 mod office;
 mod conversations;
 mod resources;
@@ -36,6 +37,7 @@ pub fn run() {
         .manage(Db(std::sync::Mutex::new(conn)))
         .manage(lab::LabState::default())
         .manage(office::OfficeState::default())
+        .manage(memory::MemoryState::default())
         .setup(|app| {
             use tauri::Manager;
             // Register the canonical Cuentacolores repo (read-only) and refresh its snapshot in the background.
@@ -62,13 +64,14 @@ pub fn run() {
                 }
                 // The office discovers machines, executors, models and tools in the background.
                 office::spawn_background(handle.clone());
+            memory::spawn_background(handle.clone());
                 use tauri::Emitter;
                 let _ = handle.emit("studio://data-changed", ());
             });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            office::office_state, office::office_rediscover, office::office_set_mode, office::office_allow_executor,
+            memory::memory_status, memory::memory_sync, memory::memory_search, office::office_state, office::office_rediscover, office::office_set_mode, office::office_allow_executor,
             commands::bootstrap,
             commands::create_project,
             commands::update_project,

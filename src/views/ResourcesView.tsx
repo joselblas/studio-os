@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api } from "../api";
 import type { Bootstrap } from "../types";
+import { MemoryPanel } from "../components/MemoryPanel";
 
 type Overview = {
   machines: { name: string; role: string; address: string; this_machine: boolean; status: string; detail: string; checked_at?: string | null }[];
@@ -48,6 +49,7 @@ export function ResourcesView({ data }: { data: Bootstrap }) {
           ))}
         </tbody>
       </table>
+      <MemoryPanel />
       <h3 className="res-h">Executors</h3>
       <table className="res-table">
         <thead><tr><th>Executor</th><th>Level</th><th>Last test</th><th>Runs in work</th><th>Tokens in / out</th><th>Can run (recorded work, tools off)</th><th>Where and billing</th></tr></thead>

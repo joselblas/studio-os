@@ -523,6 +523,18 @@ fn run(app: tauri::AppHandle, id: String, pb: &'static Playbook, project_id: Opt
         Ctx { conn_project: project_id.as_deref().and_then(|p| project_info(&conn, p)), pack: pack.text, persona }
     };
     emit_update(&app, &id);
+    let mut ctx = ctx;
+    {
+        let lead = crate::memory::lead_agent(&app, pb.department);
+        let pname = ctx.conn_project.as_ref().map(|p| p.1.clone()).unwrap_or_default();
+        match crate::memory::block(&app, &lead, project_id.as_deref(), &format!("{pname} {} {request}", pb.title)) {
+            Some((block, used)) => {
+                step(&app, &id, "memory", "done", &format!("memory search: {} passage(s) from approved knowledge ({})", used.len(), used.iter().filter_map(|u| u["title"].as_str()).take(4).collect::<Vec<_>>().join("; ")));
+                ctx.pack = format!("{block}\n{}", ctx.pack);
+            }
+            None => step(&app, &id, "memory", "skipped", "memory search found nothing relevant in approved knowledge"),
+        }
+    }
     step(&app, &id, "specialist", "done", &format!("{} leads this work.", ctx.persona));
     match &model {
         Some(m) => step(&app, &id, "provider", "done", &format!("model {m}")),
@@ -675,7 +687,7 @@ fn game_hub_status(app: &tauri::AppHandle, id: &str, ctx: &Ctx, model: Option<&s
     let facts = hub_facts(&get(0), &get(1), &get(2));
     let prompt = format!(
         "You are {persona}. Below are MEASURED FACTS and the TOOL OUTPUT for the project {name}. Write a short commentary (at most 200 words) of what needs a human decision: which review items wait, whether a worker is paused, and what looks unusual. Use only the facts and tool output.\n{rules}\nDo not recommend committing, pushing, unpausing or approving anything yourself: those are the owner's decisions. Visual selection and integration approval are human decisions.\nBegin with the heading \"What needs a human decision\".\n\nMEASURED FACTS\n{facts}\n\nPROJECT CONTEXT (approved knowledge)\n{pack}\n\nTOOL OUTPUT\n{ev}\n",
-        persona = ctx.persona, name = name, rules = HOUSE_RULES, facts = facts, pack = ctx.pack.chars().take(4000).collect::<String>(), ev = ev_text.chars().take(9000).collect::<String>()
+        persona = ctx.persona, name = name, rules = HOUSE_RULES, facts = facts, pack = ctx.pack.chars().take(6500).collect::<String>(), ev = ev_text.chars().take(9000).collect::<String>()
     );
     let tr = call_model(app, id, m, &prompt, 600)?;
     let deliverable = format!(
@@ -882,7 +894,7 @@ fn design_skill_review(app: &tauri::AppHandle, id: &str, ctx: &Ctx, request: &st
     let prompt = format!(
         "You are {persona}. Apply the Criterio skill \"{skill}\" to the MATERIAL below. You can read only what is given as text: you cannot see images or run anything, so list that under what you did not look at.\n{rules}\nSKILL PURPOSE\n{purpose}\n\nSKILL STEPS\n{steps}\n\nSKILL RULES\n{srules}\n\nSKILL OUTPUT FORMAT (follow it; keep the label words)\n{template}\n\nPROJECT CONTEXT\n{pack}\n\nMATERIAL\n{material}\n",
         persona = ctx.persona, skill = skill, rules = HOUSE_RULES, purpose = spec.purpose.chars().take(1500).collect::<String>(), steps = spec.steps.chars().take(3500).collect::<String>(), srules = spec.rules.chars().take(3500).collect::<String>(),
-        template = spec.output_template.chars().take(2000).collect::<String>(), pack = ctx.pack.chars().take(3000).collect::<String>(), material = material.chars().take(14000).collect::<String>()
+        template = spec.output_template.chars().take(2000).collect::<String>(), pack = ctx.pack.chars().take(5500).collect::<String>(), material = material.chars().take(14000).collect::<String>()
     );
     let tr = call_model(app, id, m, &prompt, 900)?;
     let body = tr.final_text.trim().to_string();
