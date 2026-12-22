@@ -701,7 +701,9 @@ fn run_chat(app: tauri::AppHandle, thread_id: String, aid: String, department: S
         let _ = std::fs::remove_dir_all(&dir);
         if tr.error.is_none() && !tr.final_text.trim().is_empty() {
             route["model"] = json!({"ref": m, "attempts": attempts, "skipped": skipped});
-            finish(&app, &thread_id, &aid, "done", tr.final_text.trim(), &route, Some(&m), (tr.tokens_in, tr.tokens_out, tr.cost), tr.wall_ms, None);
+            let (text_out, style_notes) = crate::quality::clean(tr.final_text.trim());
+            route["quality"] = json!({"style_fixed": style_notes, "truncated": crate::quality::looks_truncated(&text_out)});
+            finish(&app, &thread_id, &aid, "done", &text_out, &route, Some(&m), (tr.tokens_in, tr.tokens_out, tr.cost), tr.wall_ms, None);
             return;
         }
         attempts.push(json!({"model": m, "error": tr.error.clone().unwrap_or_else(|| "empty response".into()), "wall_ms": tr.wall_ms}));

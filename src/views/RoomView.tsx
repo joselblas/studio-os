@@ -5,6 +5,7 @@ import { PixelSprite } from "../components/PixelSprite";
 import { RoomChat } from "../components/RoomChat";
 import { AiControl } from "../components/AiControl";
 import { ProjectIntelPanel } from "../components/ProjectIntel";
+import { WorkPanel } from "../components/WorkPanel";
 import { Capabilities } from "../components/Capabilities";
 import { KnowledgeReview } from "../components/KnowledgeReview";
 import { ProjectsView } from "./ProjectsView";
@@ -25,7 +26,7 @@ interface Props {
   showToast: (msg: string, error?: boolean) => void;
 }
 
-type Tab = "chat" | "project" | "projects" | "tasks" | "agents" | "activity" | "clients" | "ideas" | "lab" | "control" | "capabilities" | "sessions";
+type Tab = "chat" | "project" | "projects" | "tasks" | "agents" | "activity" | "clients" | "ideas" | "lab" | "control" | "capabilities" | "work" | "sessions";
 
 const SUGGESTIONS: Record<string, string[]> = {
   game: ["What is in progress right now?", "What is pending in visual production?", "Summarise the architecture and where DOM and PixiJS meet", "Propose the next three steps for the queue"],
@@ -59,6 +60,7 @@ export function RoomView({ room, data, activeRuns, workingAgentIds, onReload, sh
     if (room === "ai") t.push({ id: "lab", label: "Lab" }, { id: "control", label: "Routing" }, { id: "capabilities", label: "Capabilities" });
     t.push({ id: "chat", label: "Chat" });
     if (hasAdapter) t.push({ id: "project", label: "Project" });
+    if (["game", "clients", "design", "media"].includes(room)) t.push({ id: "work", label: "Work" });
     t.push({ id: "projects", label: "Projects" }, { id: "tasks", label: "Tasks" }, { id: "agents", label: "Agents" }, { id: "activity", label: "Activity" });
     if (room === "clients") t.push({ id: "clients", label: "Clients" });
     if (room === "design") t.push({ id: "ideas", label: "Ideas" });
@@ -134,6 +136,7 @@ export function RoomView({ room, data, activeRuns, workingAgentIds, onReload, sh
         {tab === "project" && project && (project.adapter_kind === "folder"
           ? <KnowledgeReview projectId={project.id} folder={project.workspace_path} showToast={showToast} />
           : <div className="view"><ProjectIntelPanel projectId={project.id} showToast={showToast} /></div>)}
+        {tab === "work" && <WorkPanel department={room} projectId={projectId} showToast={showToast} />}
         {tab === "projects" && <ProjectsView scopeDept={room} data={scoped} onReload={onReload} showToast={showToast} />}
         {tab === "tasks" && <TasksView data={scoped} activeRuns={scopedRuns} onReload={onReload} showToast={showToast} />}
         {tab === "agents" && (

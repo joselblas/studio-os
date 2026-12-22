@@ -112,6 +112,13 @@ export const api = {
   knowledgeItem: (id: string) => invoke<string>("knowledge_item", { id }),
   knowledgeReview: (ids: string[], status: string, category?: string | null, confidence?: string | null) =>
     invoke<number>("knowledge_review", { ids, status, category: category ?? null, confidence: confidence ?? null }),
+  knowledgeImportExport: (projectId: string, filePath: string) => invoke<any>("knowledge_import_export", { projectId, filePath }),
+  resourcesOverview: () => invoke<any>("resources_overview"),
+  execPlaybooks: (department: string, projectId: string | null) => invoke<any[]>("exec_playbooks", { department, projectId }),
+  execStart: (playbookId: string, projectId: string | null, request: string, modelOverride?: string) => invoke<any>("exec_start", { playbookId, projectId, request, modelOverride: modelOverride ?? null }),
+  execList: (department: string | null, projectId: string | null) => invoke<any[]>("exec_list", { department, projectId, limit: 30 }),
+  execReview: (id: string, decision: "approved" | "rejected", note: string | null) => invoke<any>("exec_review", { id, decision, note }),
+  execScreenshot: (path: string) => invoke<string>("exec_screenshot", { path }),
   capabilitiesList: () => invoke<any>("capabilities_list"),
   capabilityTest: (id: string) => invoke<any>("capability_test", { id }),
   aiControl: () => invoke<any>("ai_control"),

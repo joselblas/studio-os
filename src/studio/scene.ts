@@ -75,8 +75,8 @@ export function createStudioScene(
     0.1,
     200
   );
-  camera.position.set(15, 17, 27);
-  camera.lookAt(-3, 0, 6);
+  camera.position.set(13, 17, 27);
+  camera.lookAt(-5, 0, 6);
 
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
@@ -87,7 +87,7 @@ export function createStudioScene(
   controls.minPolarAngle = 0.45;
   controls.enablePan = true;
   controls.panSpeed = 0.7;
-  controls.target.set(-3, 0, 6);
+  controls.target.set(-5, 0, 6);
 
   // ---------- lights ----------
   const hemi = new THREE.HemisphereLight(0xb9ad94, 0x2a2418, 0.55);

@@ -1,6 +1,10 @@
 mod adapters;
 mod agents;
 mod chat;
+mod quality;
+mod exec;
+mod conversations;
+mod resources;
 mod capabilities;
 mod knowledge;
 mod secrets;
@@ -19,6 +23,7 @@ use db::Db;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    exec::extend_path();
     let app_dir = dirs_next();
     std::fs::create_dir_all(&app_dir).expect("cannot create app data dir");
     let conn = db::init(&app_dir);
@@ -38,6 +43,7 @@ pub fn run() {
                 let (pid, alejandro) = {
                     let conn = db.0.lock().unwrap();
                     chat::recover_pending(&conn);
+                    exec::recover(&conn);
                     agents::recover_interrupted(&conn);
                     // Move a legacy plaintext API key into the Keychain; on failure the key stays put.
                     if let Err(e) = secrets::migrate_plaintext(&conn, &secrets::Keychain) {
@@ -106,6 +112,13 @@ pub fn run() {
             knowledge::knowledge_list,
             knowledge::knowledge_item,
             knowledge::knowledge_review,
+            conversations::knowledge_import_export,
+            resources::resources_overview,
+            exec::exec_playbooks,
+            exec::exec_start,
+            exec::exec_list,
+            exec::exec_review,
+            exec::exec_screenshot,
             capabilities::capabilities_list,
             capabilities::capability_test,
             chat::chat_models,

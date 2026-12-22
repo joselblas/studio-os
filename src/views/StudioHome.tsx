@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { AgentRun, Bootstrap } from "../types";
 import { StudioView } from "./StudioView";
+import { ResourcesView } from "./ResourcesView";
 import { ControlRoomView } from "./ControlRoomView";
 import { CalendarView } from "./CalendarView";
 import { RoomChat } from "../components/RoomChat";
@@ -19,7 +20,7 @@ interface Props {
   enterRoom: (id: string, projectId?: string | null) => void;
 }
 
-type Tab = "reception" | "stage" | "control" | "calendar";
+type Tab = "reception" | "stage" | "resources" | "control" | "calendar";
 
 // Reception: the studio floor, plus the two cross-studio views (approvals and runs, schedule).
 export function StudioHome(props: Props) {
@@ -30,7 +31,7 @@ export function StudioHome(props: Props) {
   return (
     <div className="home">
       <div className="room-tabs home-tabs" role="tablist">
-        {([["reception", "Reception"], ["stage", "Studio floor"], ["control", `Control room${awaiting ? ` (${awaiting} need you)` : ""}`], ["calendar", "Calendar"]] as [Tab, string][]).map(([id, label]) => (
+        {([["reception", "Reception"], ["stage", "Studio floor"], ["resources", "Resources"], ["control", `Control room${awaiting ? ` (${awaiting} need you)` : ""}`], ["calendar", "Calendar"]] as [Tab, string][]).map(([id, label]) => (
           <button key={id} role="tab" aria-selected={tab === id} className={`room-tab ${tab === id ? "active" : ""}`} onClick={() => setTab(id)}>
             {label}
           </button>
@@ -72,6 +73,7 @@ export function StudioHome(props: Props) {
             enterRoom={props.enterRoom}
           />
         )}
+        {tab === "resources" && <ResourcesView data={props.data} />}
         {tab === "control" && <ControlRoomView data={props.data} activeRuns={props.activeRuns} onReload={props.onReload as () => Promise<void>} showToast={props.showToast} />}
         {tab === "calendar" && <CalendarView data={props.data} onReload={props.onReload as () => Promise<void>} showToast={props.showToast} />}
       </div>

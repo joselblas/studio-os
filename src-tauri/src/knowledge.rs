@@ -83,6 +83,53 @@ fn extract_text(path: &Path, ext: &str) -> Option<String> {
     }
 }
 
+// ---------------------------------------------------------------------------------------
+// PDF text, through PDFKit (ships with macOS). The helper is compiled once into the data folder.
+// ---------------------------------------------------------------------------------------
+
+const PDF_HELPER_SRC: &str = include_str!("../resources/pdftext.swift");
+const MAX_PDF_BYTES: u64 = 60 * 1024 * 1024;
+
+fn helper_path() -> PathBuf {
+    let dir = std::env::var_os("STUDIO_OS_DATA_DIR").map(PathBuf::from).unwrap_or_else(crate::lab::app_dir_default);
+    dir.join("bin").join("pdftext")
+}
+
+/// Returns the helper, compiling it on first use. None when swiftc is not available.
+fn pdf_helper() -> Option<PathBuf> {
+    let bin = helper_path();
+    if bin.is_file() {
+        return Some(bin);
+    }
+    let dir = bin.parent()?;
+    std::fs::create_dir_all(dir).ok()?;
+    let src = dir.join("pdftext.swift");
+    std::fs::write(&src, PDF_HELPER_SRC).ok()?;
+    let st = std::process::Command::new("/usr/bin/swiftc").arg("-O").arg(&src).arg("-o").arg(&bin).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().ok()?;
+    if st.success() { Some(bin) } else { None }
+}
+
+/// path -> (pages, text). Missing keys mean the file could not be read (locked, scanned, corrupt).
+pub fn extract_pdfs(paths: &[PathBuf]) -> BTreeMap<String, (i64, String)> {
+    let mut res = BTreeMap::new();
+    if paths.is_empty() {
+        return res;
+    }
+    let Some(bin) = pdf_helper() else { return res };
+    let Ok(out) = std::process::Command::new(bin).args(paths).output() else { return res };
+    let Ok(v) = serde_json::from_slice::<Value>(&out.stdout) else { return res };
+    if let Some(o) = v.as_object() {
+        for (k, e) in o {
+            let text = e["text"].as_str().unwrap_or("").to_string();
+            // A scanned PDF has pages but no text layer: not usable as text.
+            if text.chars().filter(|c| c.is_alphanumeric()).count() >= 40 {
+                res.insert(k.clone(), (e["pages"].as_i64().unwrap_or(0), text));
+            }
+        }
+    }
+    res
+}
+
 struct Group {
     files: usize,
     bytes: u64,
@@ -90,6 +137,21 @@ struct Group {
     names: Vec<String>,
     first: String,
     last: String,
+}
+
+fn add_to_group(groups: &mut BTreeMap<String, Group>, rel: &str, name: &str, ext: &str, date: &str, len: u64) {
+    let top = rel.split('/').next().filter(|_| rel.contains('/')).unwrap_or("(files at the top level)").to_string();
+    let g = groups.entry(top).or_insert_with(|| Group { files: 0, bytes: 0, by_ext: BTreeMap::new(), names: vec![], first: date.to_string(), last: date.to_string() });
+    g.files += 1;
+    g.bytes += len;
+    *g.by_ext.entry(if ext.is_empty() { "(none)".into() } else { ext.to_string() }).or_default() += 1;
+    if g.names.len() < 12 {
+        g.names.push(name.to_string());
+    }
+    if !date.is_empty() {
+        if g.first.is_empty() || date < g.first.as_str() { g.first = date.to_string(); }
+        if date > g.last.as_str() { g.last = date.to_string(); }
+    }
 }
 
 /// Reads a folder (read-only) into importable items. No database access.
@@ -103,6 +165,7 @@ pub fn scan_folder(root: &Path) -> Result<Vec<Found>, String> {
     }
     let mut out: Vec<Found> = vec![];
     let mut groups: BTreeMap<String, Group> = BTreeMap::new();
+    let mut pdfs: Vec<(PathBuf, String, String, String, u64)> = vec![];
     let mut stack: Vec<(PathBuf, usize)> = vec![(root.clone(), 0)];
     while let Some((dir, depth)) = stack.pop() {
         let Ok(rd) = std::fs::read_dir(&dir) else { continue };
@@ -128,6 +191,10 @@ pub fn scan_folder(root: &Path) -> Result<Vec<Found>, String> {
             let ext = p.extension().and_then(|x| x.to_str()).unwrap_or("").to_lowercase();
             let date = mtime_string(&p);
             let rel = p.strip_prefix(&root).unwrap_or(&p).to_string_lossy().to_string();
+            if ext == "pdf" && meta.len() <= MAX_PDF_BYTES {
+                pdfs.push((p.clone(), rel.clone(), name.clone(), date.clone(), meta.len()));
+                continue;
+            }
             let text = if meta.len() <= MAX_FILE_BYTES { extract_text(&p, &ext) } else { None };
             if let Some(t) = text.filter(|t| !t.trim().is_empty()) {
                 out.push(Found {
@@ -144,18 +211,25 @@ pub fn scan_folder(root: &Path) -> Result<Vec<Found>, String> {
                 continue;
             }
             // Everything else is summarised per top-level folder from file system facts only.
-            let top = rel.split('/').next().filter(|_| rel.contains('/')).unwrap_or("(files at the top level)").to_string();
-            let g = groups.entry(top).or_insert_with(|| Group { files: 0, bytes: 0, by_ext: BTreeMap::new(), names: vec![], first: date.clone(), last: date.clone() });
-            g.files += 1;
-            g.bytes += meta.len();
-            *g.by_ext.entry(if ext.is_empty() { "(none)".into() } else { ext.clone() }).or_default() += 1;
-            if g.names.len() < 12 {
-                g.names.push(name.clone());
-            }
-            if !date.is_empty() {
-                if g.first.is_empty() || date < g.first { g.first = date.clone(); }
-                if date > g.last { g.last = date.clone(); }
-            }
+            add_to_group(&mut groups, &rel, &name, &ext, &date, meta.len());
+        }
+    }
+    // PDFs: real text through PDFKit. Scanned or unreadable ones stay in the summary.
+    let paths: Vec<PathBuf> = pdfs.iter().map(|x| x.0.clone()).collect();
+    let texts = extract_pdfs(&paths);
+    for (p, rel, name, date, len) in pdfs {
+        match texts.get(&p.to_string_lossy().to_string()) {
+            Some((pages, t)) => out.push(Found {
+                path: p.to_string_lossy().to_string(),
+                title: rel,
+                kind: "doc",
+                category: guess_category(&name),
+                confidence: "medium",
+                content: format!("PDF, {pages} pages, text layer extracted.\n{}", t.chars().take(MAX_TEXT_CHARS).collect::<String>()),
+                source_date: date,
+                bytes: len as i64,
+            }),
+            None => add_to_group(&mut groups, &rel, &name, "pdf", &date, len),
         }
     }
     for (top, g) in groups {
@@ -165,7 +239,7 @@ pub fn scan_folder(root: &Path) -> Result<Vec<Found>, String> {
             g.files, g.bytes as f64 / 1_048_576.0, exts, g.first, g.last, g.names.join(", ")
         );
         if g.by_ext.contains_key("pdf") {
-            body.push_str("PDF text could not be extracted on this machine, so PDFs are listed only.\n");
+            body.push_str("PDFs in this group have no usable text layer (scanned or unreadable), so they are listed only.\n");
         }
         out.push(Found {
             path: format!("{}/{}/", root.to_string_lossy(), top),

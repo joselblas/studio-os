@@ -31,6 +31,7 @@ export default function App() {
   const [data, setData] = useState<Bootstrap | null>(null);
   const [appVersion, setAppVersion] = useState("");
   const [chatBusy, setChatBusy] = useState<Record<string, string[]>>({});
+  const [execBusy, setExecBusy] = useState<Record<string, { department: string; agent_id: string | null }>>({});
   useEffect(() => {
     api.appInfo().then((i) => setAppVersion(i.version)).catch(() => {});
   }, []);
@@ -88,6 +89,22 @@ export default function App() {
         const next = { ...prev };
         if (u.status === "pending" && u.department) next[u.message_id] = [u.department, ...(u.owner && u.owner !== u.department ? [u.owner] : [])];
         else delete next[u.message_id];
+        return next;
+      });
+    });
+    return () => {
+      un.then((f) => f());
+    };
+  }, []);
+
+  // Specialist executions in flight: the agent doing the work is shown working, nothing else.
+  useEffect(() => {
+    const un = listen<{ id: string; department: string; agent_id: string | null; state: string }>("exec://update", (ev) => {
+      const u = ev.payload;
+      setExecBusy((prev) => {
+        const next = { ...prev };
+        if (u.state === "received" || u.state === "running") next[u.id] = { department: u.department, agent_id: u.agent_id };
+        else delete next[u.id];
         return next;
       });
     });
@@ -179,6 +196,7 @@ export default function App() {
   for (const a of data.agents) {
     if (a.lead_of ? busyRooms.has(a.lead_of) : busyRooms.has(a.department)) workingAgentIds.add(a.id);
   }
+  for (const e of Object.values(execBusy)) if (e.agent_id) workingAgentIds.add(e.agent_id);
 
   return (
     <div className="app">

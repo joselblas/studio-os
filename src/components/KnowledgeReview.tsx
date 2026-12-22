@@ -31,6 +31,21 @@ export function KnowledgeReview({ projectId, folder, showToast }: { projectId: s
     load();
   };
 
+  const [exportPath, setExportPath] = useState("");
+  const importExport = async () => {
+    setBusy(true);
+    try {
+      const s = await api.knowledgeImportExport(projectId, exportPath);
+      showToast(`Imported ${s.conversations} ${s.format} conversations: ${s.added} new, ${s.changed} changed, ${s.unchanged} unchanged. All are pending review.`);
+      setExportPath("");
+      load();
+    } catch (e) {
+      showToast(String(e), true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const rescan = async () => {
     setBusy(true);
     try {
@@ -58,6 +73,11 @@ export function KnowledgeReview({ projectId, folder, showToast }: { projectId: s
       <div className="intel-bar">
         <div className="readonly-note">Read-only import{folder ? `: ${folder}` : ""}. Studio OS never writes to the source. Approved items are used by chat; pending and rejected items are not.</div>
         <button className="btn small" disabled={busy} onClick={rescan}>{busy ? "Scanning..." : "Rescan"}</button>
+      </div>
+
+      <div className="kn-import">
+        <input value={exportPath} onChange={(e) => setExportPath(e.target.value)} placeholder="Path to a ChatGPT or Claude export (conversations.json or the .zip)" />
+        <button className="btn small" disabled={busy || !exportPath.trim()} onClick={importExport}>Import export</button>
       </div>
 
       <div className="segmented" style={{ marginBottom: 12 }}>

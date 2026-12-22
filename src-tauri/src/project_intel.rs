@@ -213,10 +213,10 @@ mod tests {
     fn migrations_apply_once_and_back_up_first() {
         let (dir, conn) = temp_db("mig");
         let v: i64 = conn.query_row("SELECT MAX(version) FROM schema_migrations", [], |r| r.get(0)).unwrap();
-        assert_eq!(v, 5);
+        assert_eq!(v, 6);
         crate::db::run_migrations(&conn, &dir.join("studio-os.db")).unwrap();
         let n: i64 = conn.query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0)).unwrap();
-        assert_eq!(n, 5);
+        assert_eq!(n, 6);
         assert!(dir.join("studio-os.db.bak-before-0001").exists());
         // new tables exist
         conn.execute("INSERT INTO chat_threads (id, department, project_id, created_at, updated_at) VALUES ('t','game',NULL,'x','x')", []).unwrap();
