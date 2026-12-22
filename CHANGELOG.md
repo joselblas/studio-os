@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Shared memory for every specialist, built on bagsearch with the trimmed English and Spanish Granite model. Approved knowledge and accepted decisions are mirrored as Markdown (one scope per client, one index per scope) and searched by keyword, meaning or both before each chat answer and each specialist task, whichever executor runs. Sync is central, incremental and never blocks startup. Memory status appears in Resources and AI Lab. See docs/architecture/2026-12-22-shared-memory-bagsearch.md.
+
 ## 0.4.0
 
 The office starts itself. On launch Nora wakes the studio and the team checks what this Mac and the network actually offer, in the background, without slowing the app down.
