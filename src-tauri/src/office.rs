@@ -150,6 +150,13 @@ struct Row<'a> {
 fn put(app: &tauri::AppHandle, r: Row) {
     let db = app.state::<Db>();
     let Ok(conn) = db.0.lock() else { return };
+    // Keep the reason of the last failed test visible; a later discovery must not hide it.
+    let mut r = r;
+    if let Some(n) = db::get_setting(&conn, &format!("executor_test_note:{}", r.id)) {
+        if !n.is_empty() {
+            r.evidence = format!("{} Last test: {n}", r.evidence);
+        }
+    }
     let _ = conn.execute(
         "INSERT INTO capabilities (id, kind, name, source, department, description, path, level, evidence, checked_at, requires_approval)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,'[\"spending\",\"external_communication\"]')
@@ -582,6 +589,9 @@ pub fn office_allow_executor(app: tauri::AppHandle, id: String, allow: bool) -> 
             let ok = tr.error.is_none() && !tr.final_text.trim().is_empty();
             let note = if ok { format!("Answered a test question in {:.1} s{}.", tr.wall_ms as f64 / 1000.0, tr.tokens_out.map(|t| format!(", {t} tokens out")).unwrap_or_default()) } else { format!("Test question failed: {}", tr.error.unwrap_or_default().chars().take(200).collect::<String>()) };
             record_test(&app, def.id, ok, &note);
+            if let Ok(conn) = app.state::<Db>().0.lock() {
+                db::set_setting(&conn, &format!("executor_test_note:{}", def.id), if ok { "" } else { &note });
+            }
             activity(&app, "atlas", if ok { "thinking" } else { "failed" }, &note, Some(ok));
         }
         discover(&app, false);

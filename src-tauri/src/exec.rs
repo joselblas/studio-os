@@ -388,7 +388,7 @@ pub fn exec_start(app: tauri::AppHandle, db: State<Db>, playbook_id: String, pro
 /// resolved project. Returns (playbook id, project id, request text). Nothing else is guessed.
 pub fn work_intent(conn: &Connection, route: &Value, text: &str) -> Option<(&'static str, Option<String>, String)> {
     let t = text.to_lowercase();
-    const VERBS: &[&str] = &["continue working", "keep working", "work on", "let's work", "lets work", "start working", "get to work", "status check", "check the hub", "check the queue", "analyse", "analyze", "inspect", "sigue trabajando", "seguir trabajando", "seguimos con", "trabaja en", "trabajemos", "analiza", "inspecciona", "revisa el estado", "estado del hub"];
+    const VERBS: &[&str] = &["continue working", "keep working", "work on", "let's work", "lets work", "start working", "get to work", "status check", "check the hub", "check the queue", "analyse", "analyze", "inspect", "sigue trabajando", "seguir trabajando", "seguimos con", "continua con", "continúa con", "continuemos con", "continuar con", "sigue con", "seguir con", "trabaja en", "trabajemos", "analiza", "inspecciona", "revisa el estado", "estado del hub"];
     if !VERBS.iter().any(|v| t.contains(v)) {
         return None;
     }
@@ -1048,6 +1048,7 @@ mod tests {
         c.execute("INSERT INTO projects (id, name, department, status, description, priority, created_at, updated_at, is_sample, project_type, adapter_kind, adapter_config, goal) VALUES ('p1','Cuentacolores','game','active','','medium','t','t',0,'game','cuentacolores','{}','')", []).unwrap();
         let route = json!({"owner_department": "game", "project_id": "p1"});
         assert_eq!(work_intent(&c, &route, "Pixel, let's continue working on Cuentacolores").map(|x| x.0), Some("game.hub_status"));
+        assert_eq!(work_intent(&c, &route, "Pixel, continua con cuentacolores").map(|x| x.0), Some("game.hub_status"));
         assert!(work_intent(&c, &route, "What is pending in visual production?").is_none());
         let other = json!({"owner_department": "media", "project_id": "p1"});
         assert!(work_intent(&c, &other, "let's continue working on this").is_none());
