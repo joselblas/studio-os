@@ -83,7 +83,7 @@ pub fn capability_matrix() -> Vec<Value> {
         item("Transcription", if whisper { "available" } else { "pending" }, if whisper { "a Whisper command exists on this Mac but no Studio OS phase calls it yet".into() } else { "no Whisper command found on this Mac; not part of this release".into() }),
         item("Semantic analysis (people, products, moments)", "pending", "no vision or transcript pipeline; clips are never described as containing anything".into()),
         item("Creative plan and copy", "implemented", "through the executors you allowed; checked only with real runs".into()),
-        item("Editing and motion design", if missing.is_empty() { "available" } else { "pending" }, if !found { "Productora not found at ~/Estudio/productora".into() } else if missing.is_empty() { "Productora defines the three job types".into() } else { format!("Productora does not define: {}. Contract: docs/architecture/2026-12-22-productora-video-contract.md", missing.join(", ")) }),
+        item("Editing and motion design", if have("ffmpeg") { "implemented" } else { "pending" }, if have("ffmpeg") { "Studio OS assembles each piece with ffmpeg: short real segments, scaled and cropped, no audio, no motion graphics. The selection is mechanical (nobody has watched the clips), so the visual review decides. Productora can replace it later".into() } else { "ffmpeg not installed".into() }),
         item("Technical QA of exports", if have("ffmpeg") { "implemented" } else { "pending" }, "dimensions, codec, fps, integrity, black frames, loudness, peaks, frame sheet; text and framing need a person".into()),
         item("Fact registry and publication rules", "implemented", "tested with synthetic cases".into()),
         item("Meta Business Suite", "guided", "checklist and per-publication approval; uploading, scheduling and verifying are done by you".into()),
@@ -695,8 +695,9 @@ pub fn create(conn: &Connection, project_id: Option<&str>, title: &str, brief: &
     conn.execute("INSERT INTO campaigns (id, project_id, client_id, title, brief, config, created_at, updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?7)", params![id, project_id, client, title, brief, config_default(conn, project_id, roots).to_string(), t]).map_err(|e| e.to_string())?;
     let (_, present) = productora_types();
     for (phase, gate, _) in PHASES {
-        let blocked = *phase == "edit" && !PRODUCTORA_TYPES.iter().all(|t| present.iter().any(|p| p == t));
-        let note = if blocked { Some("Waiting for Productora job types video.inventario, video.montaje and video.control. You can attach exports made elsewhere to continue.") } else { None };
+        let _ = &present;
+        let blocked = *phase == "edit" && vt::ffmpeg_bin().is_none();
+        let note = if blocked { Some("ffmpeg is not installed, so Studio OS cannot assemble the pieces. You can attach exports made elsewhere to continue.") } else { None };
         conn.execute("INSERT INTO campaign_phases (id, campaign_id, phase, state, gate, note, updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7)", params![uid(), id, phase, if blocked { "blocked" } else { "pending" }, gate, note, t]).map_err(|e| e.to_string())?;
     }
     Ok(id)
@@ -823,6 +824,9 @@ pub fn campaign_set_state(app: tauri::AppHandle, db: State<Db>, id: String, stat
     conn.execute("UPDATE campaigns SET state = ?2, updated_at = ?3 WHERE id = ?1", params![id, state, db::now()]).map_err(|e| e.to_string())?;
     drop(conn);
     notify(&app, &id);
+    if state == "active" {
+        advance(&app, &id);
+    }
     Ok(())
 }
 
@@ -837,7 +841,17 @@ fn deps_ok(conn: &Connection, id: &str, phase: &str) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn campaign_run_phase(app: tauri::AppHandle, db: State<Db>, id: String, phase: String, model_override: Option<String>) -> Result<Value, String> {
+pub fn campaign_run_phase(app: tauri::AppHandle, id: String, phase: String, model_override: Option<String>) -> Result<Value, String> {
+    let r = run_phase_inner(&app, id.clone(), phase, model_override);
+    if r.is_ok() {
+        advance(&app, &id);
+    }
+    r
+}
+
+pub fn run_phase_inner(app: &tauri::AppHandle, id: String, phase: String, model_override: Option<String>) -> Result<Value, String> {
+    let app = app.clone();
+    let db = app.state::<Db>();
     let (c, cur) = {
         let conn = db.0.lock().map_err(|e| e.to_string())?;
         let c = campaign_row(&conn, &id).ok_or("campaign not found")?;
@@ -883,12 +897,7 @@ pub fn campaign_run_phase(app: tauri::AppHandle, db: State<Db>, id: String, phas
             notify(&app, &id);
             Ok(json!({"started": true, "execution_id": eid}))
         }
-        "edit" => {
-            let (found, present) = productora_types();
-            let missing: Vec<&str> = PRODUCTORA_TYPES.iter().filter(|t| !present.iter().any(|p| p == *t)).cloned().collect();
-            let _ = found;
-            Err(format!("Productora does not define {} yet, so Studio OS cannot request edits. Contract: docs/architecture/2026-12-22-productora-video-contract.md. You can attach exports made elsewhere instead.", missing.join(", ")))
-        }
+        "edit" => run_edit(app, id, c),
         _ => Err("publication is guided: use the per-publication actions on each piece".into()),
     }
 }
@@ -1189,6 +1198,7 @@ pub fn campaign_attach_exports(app: tauri::AppHandle, db: State<Db>, id: String,
     }
     drop(conn);
     notify(&app, &id);
+    advance(&app, &id);
     Ok(json!({"attached": n}))
 }
 
@@ -1257,6 +1267,9 @@ pub fn campaign_review_phase(app: tauri::AppHandle, db: State<Db>, id: String, p
     }
     drop(conn);
     notify(&app, &id);
+    if decision == "approved" {
+        advance(&app, &id);
+    }
     Ok(json!({"phase": phase, "decision": decision, "pieces_created": created}))
 }
 
@@ -1572,7 +1585,16 @@ pub fn handle_chat(conn: &Connection, project_id: Option<&str>, text: &str) -> O
 
 pub fn start_inventory(app: &tauri::AppHandle, id: &str) -> Result<(), String> {
     let c = { let db = app.state::<Db>(); let conn = db.0.lock().map_err(|e| e.to_string())?; campaign_row(&conn, id).ok_or("campaign not found")? };
-    run_inventory(app.clone(), id.to_string(), c).map(|_| ())
+    let roots = roots_of(&c["config"]);
+    if roots.is_empty() {
+        return Err("select the media folder first".into());
+    }
+    let problems: Vec<String> = roots.iter().map(|r| folder_info(r)).filter(|i| i["available"] != true).map(|i| format!("{}: {}", i["name"].as_str().unwrap_or(""), i["problem"].as_str().unwrap_or("not available"))).collect();
+    if !problems.is_empty() {
+        return Err(problems.join(" "));
+    }
+    advance(app, id);
+    Ok(())
 }
 
 /// The same path as Reception, from the Campaigns tab: one instruction, the project's folders, inventory started.
@@ -1711,6 +1733,299 @@ pub fn campaign_piece_media(app: tauri::AppHandle, db: State<Db>, piece_id: Stri
     let (w, h) = probe.display();
     Ok(json!({"path": target, "thumb": if thumb.is_file() { Some(thumb.to_string_lossy().to_string()) } else { None }, "duration": probe.duration, "width": w, "height": h, "fps": probe.fps,
               "size": std::fs::metadata(&target).map(|m| m.len()).unwrap_or(0)}))
+}
+
+
+// ---------------------------------------------------------------------------------------
+// Editing inside Studio OS: a deterministic assembly with ffmpeg, written only to Studio OS's own folder
+// ---------------------------------------------------------------------------------------
+
+/// Chooses source segments for one piece without watching anything: clips the concept names first,
+/// then an even spread over the library, so pieces do not reuse each other's clips. (path, start, length)
+pub fn select_clips(report: &Value, piece_count: usize, piece_idx: usize, concept: &str, per_piece: usize) -> Vec<(String, f64, f64)> {
+    let mut clips: Vec<(String, f64, String)> = report["clips"].as_array().cloned().unwrap_or_default().iter()
+        .filter_map(|c| Some((c["path"].as_str()?.to_string(), c["duration"].as_f64()?, c["creation_time"].as_str().unwrap_or("").to_string())))
+        .filter(|c| c.1 >= 2.0)
+        .collect();
+    clips.sort_by(|a, b| (a.2.as_str(), a.0.as_str()).cmp(&(b.2.as_str(), b.0.as_str())));
+    if clips.is_empty() {
+        return vec![];
+    }
+    let low = concept.to_lowercase();
+    let mut chosen: Vec<usize> = vec![];
+    for (i, c) in clips.iter().enumerate() {
+        let name = Path::new(&c.0).file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+        if !name.is_empty() && low.contains(&name) && chosen.len() < per_piece {
+            chosen.push(i);
+        }
+    }
+    let n = piece_count.max(1);
+    let mut j = 0;
+    while chosen.len() < per_piece.min(clips.len()) {
+        let idx = (piece_idx + j * n) % clips.len();
+        if !chosen.contains(&idx) {
+            chosen.push(idx);
+        }
+        j += 1;
+        if j > clips.len() * 2 + per_piece {
+            break;
+        }
+    }
+    chosen.into_iter().map(|i| {
+        let (path, dur, _) = &clips[i];
+        let len = (dur * 0.7).min(3.0);
+        (path.clone(), (dur - len) * 0.3, len)
+    }).collect()
+}
+
+fn assemble_piece(segs: &[(String, f64, f64)], out: &Path, w: i64, h: i64, fps: f64) -> Result<(), String> {
+    let ff = vt::ffmpeg_bin().ok_or("ffmpeg is not installed")?;
+    if let Some(d) = out.parent() {
+        std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+    }
+    let tmp = out.with_extension("part.mp4");
+    let mut cmd = std::process::Command::new(ff);
+    cmd.args(["-y", "-hide_banner", "-loglevel", "error"]);
+    let mut filt = String::new();
+    for (i, (path, start, len)) in segs.iter().enumerate() {
+        cmd.args(["-ss", &format!("{start:.2}"), "-t", &format!("{len:.2}"), "-i", path]);
+        filt.push_str(&format!("[{i}:v]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1,fps={fps}[v{i}];"));
+    }
+    for i in 0..segs.len() {
+        filt.push_str(&format!("[v{i}]"));
+    }
+    filt.push_str(&format!("concat=n={}:v=1:a=0[v]", segs.len()));
+    cmd.args(["-filter_complex", &filt, "-map", "[v]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]).arg(&tmp);
+    let o = cmd.output().map_err(|e| e.to_string())?;
+    if !o.status.success() {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("ffmpeg failed: {}", String::from_utf8_lossy(&o.stderr).lines().last().unwrap_or("")));
+    }
+    std::fs::rename(&tmp, out).map_err(|e| e.to_string())
+}
+
+fn run_edit(app: tauri::AppHandle, id: String, c: Value) -> Result<Value, String> {
+    if vt::ffmpeg_bin().is_none() {
+        return Err("ffmpeg is not installed, so Studio OS cannot assemble the pieces".into());
+    }
+    let report: Value = std::fs::read_to_string(cdir(&id).join("inventory-report.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
+    if report.is_null() {
+        return Err("the inventory is not ready: no clips to assemble".into());
+    }
+    let pcs = { let db = app.state::<Db>(); let conn = db.0.lock().map_err(|e| e.to_string())?; pieces(&conn, &id) };
+    if pcs.is_empty() {
+        return Err("there are no pieces yet: approve the creative plan first".into());
+    }
+    let attempt = { let db = app.state::<Db>(); let conn = db.0.lock().map_err(|e| e.to_string())?; begin_attempt(&conn, &id, "edit") };
+    notify(&app, &id);
+    std::thread::spawn(move || {
+        let started = std::time::Instant::now();
+        activity(&app, "bda082d4-3aa3-4e65-967a-f82d13cebdd5", "working", "Reel assembles the pieces with ffmpeg");
+        let fmt = vt::formats(&c["config"]["formats"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect::<Vec<_>>()).unwrap_or_default())[0].clone();
+        let (mut steps, mut evidence, mut errors) = (vec![], vec![], vec![]);
+        let mut md = String::from("# Assembly of the pieces\nBuilt by Studio OS with ffmpeg from the technical inventory: short segments of real clips, scaled and cropped to the format, joined in order, without audio. Nobody has watched the clips: the choice is mechanical, so the visual review is what decides.\n\n");
+        let n = pcs.len();
+        for (i, p) in pcs.iter().enumerate() {
+            let pos = p["position"].as_i64().unwrap_or(0);
+            let ver = p["spec_version"].as_i64().unwrap_or(1);
+            let out = cdir(&id).join("exports").join(format!("pieza_{pos:02}_v{ver}.mp4"));
+            let already = out.is_file() && p["export_path"].as_str() == Some(out.to_string_lossy().as_ref());
+            if already {
+                steps.push(st("assemble", "done", &format!("piece {pos}: reused, nothing changed since the last assembly")));
+                continue;
+            }
+            let segs = select_clips(&report, n, i, p["concept"].as_str().unwrap_or(""), 4);
+            let missing: Vec<&String> = segs.iter().map(|s| &s.0).filter(|x| !Path::new(x.as_str()).is_file()).collect();
+            if segs.is_empty() || !missing.is_empty() {
+                let why = if segs.is_empty() { "the inventory has no usable clip".to_string() } else { format!("a source clip is not reachable ({}): connect the disk and try again", missing[0]) };
+                errors.push(format!("piece {pos}: {why}"));
+                steps.push(st("assemble", "failed", &format!("piece {pos}: {why}")));
+                continue;
+            }
+            match assemble_piece(&segs, &out, fmt.w, fmt.h, 30.0) {
+                Ok(()) => {
+                    md.push_str(&format!("## Piece {pos}: {}\n", p["title"].as_str().unwrap_or("")));
+                    for (path, start, len) in &segs {
+                        md.push_str(&format!("- {} from {:.1} s, {:.1} s\n", path, start, len));
+                    }
+                    md.push('\n');
+                    steps.push(st("assemble", "done", &format!("piece {pos}: {} segments, {}x{}", segs.len(), fmt.w, fmt.h)));
+                    evidence.push(json!({"label": format!("Piece {pos} export"), "kind": "file", "path": out.to_string_lossy()}));
+                    if let Ok(conn) = app.state::<Db>().0.lock() {
+                        let mut np = p.clone();
+                        let prev = np["export_path"].as_str().unwrap_or("").to_string();
+                        if !prev.is_empty() && prev != out.to_string_lossy() {
+                            let mut hist = np["spec_history"].as_array().cloned().unwrap_or_default();
+                            hist.push(json!({"version": np["spec_version"], "export_path": np["export_path"], "qa": np["qa"], "kind": "export", "at": db::now()}));
+                            np["spec_history"] = json!(hist);
+                        }
+                        np["export_path"] = json!(out.to_string_lossy());
+                        np["qa"] = json!({});
+                        np["spec"]["assembly"] = json!({"segments": segs.iter().map(|s| json!({"path": s.0, "start": s.1, "length": s.2})).collect::<Vec<_>>(), "audio": "none", "selection": "mechanical, not watched"});
+                        save_piece(&conn, &np);
+                        add_artifact(&conn, &id, "edit", &format!("Piece {pos} export (attempt {attempt})"), &out.to_string_lossy(), "video", attempt);
+                    }
+                }
+                Err(e) => {
+                    errors.push(format!("piece {pos}: {e}"));
+                    steps.push(st("assemble", "failed", &format!("piece {pos}: {e}")));
+                }
+            }
+            notify(&app, &id);
+        }
+        let wall = started.elapsed().as_millis() as i64;
+        let err = if errors.is_empty() { None } else { Some(errors.join("; ")) };
+        let eid = record_tool_exec(&app, c["project_id"].as_str(), "video", "video.edit_local", "Assembly of the pieces", &format!("[campaign:{id}]"), steps, &md, evidence, json!({"ok": err.is_none(), "checks": [{"name": "originals read only, outputs in Studio OS's own folder", "ok": true}]}), wall, false, err.as_deref());
+        if let Ok(conn) = app.state::<Db>().0.lock() {
+            let _ = conn.execute("UPDATE campaign_phases SET execution_id = ?2 WHERE campaign_id = ?1 AND phase = 'edit'", params![id, eid]);
+            match &err {
+                None => set_phase(&conn, &id, "edit", "approved", Some("Pieces assembled by Studio OS from the inventory. The selection is mechanical: the visual review decides if it is good.")),
+                Some(e) => set_phase(&conn, &id, "edit", "failed", Some(e)),
+            }
+        }
+        activity(&app, "bda082d4-3aa3-4e65-967a-f82d13cebdd5", if err.is_none() { "ready" } else { "failed" }, "Reel finished the assembly");
+        notify(&app, &id);
+        advance(&app, &id);
+    });
+    Ok(json!({"started": true}))
+}
+
+// ---------------------------------------------------------------------------------------
+// Autopilot: the campaign moves by itself and stops only where a person must decide
+// ---------------------------------------------------------------------------------------
+
+fn drivers() -> &'static std::sync::Mutex<std::collections::HashSet<String>> {
+    static D: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> = std::sync::OnceLock::new();
+    D.get_or_init(Default::default)
+}
+
+/// What the autopilot should do next: pure, so it can be tested. Returns the phase to start,
+/// or why it stops: "wait" (something is running), "human" (needs you), "done".
+pub fn next_step(states: &[(&str, &str)], can_edit: bool) -> (&'static str, Option<String>) {
+    for (ph, _, _) in PHASES {
+        let st = states.iter().find(|x| x.0 == *ph).map(|x| x.1).unwrap_or("pending");
+        match st {
+            "approved" => continue,
+            "running" => return ("wait", None),
+            "review" | "rejected" | "failed" => return ("human", Some(ph.to_string())),
+            "blocked" if *ph == "edit" && can_edit => return ("start", Some(ph.to_string())),
+            "blocked" => return ("human", Some(ph.to_string())),
+            _ => {
+                if *ph == "publish" {
+                    return ("human", Some(ph.to_string()));
+                }
+                return ("start", Some(ph.to_string()));
+            }
+        }
+    }
+    ("done", None)
+}
+
+/// Starts (once per campaign) a background loop that runs every phase that needs no decision.
+pub fn advance(app: &tauri::AppHandle, id: &str) {
+    {
+        let mut d = drivers().lock().unwrap();
+        if !d.insert(id.to_string()) {
+            return;
+        }
+    }
+    let app = app.clone();
+    let id = id.to_string();
+    std::thread::spawn(move || {
+        let mut idle_waits = 0;
+        loop {
+            let step = {
+                let db = app.state::<Db>();
+                let Ok(conn) = db.0.lock() else { break };
+                let Some(c) = campaign_row(&conn, &id) else { break };
+                if c["state"] != "active" {
+                    break;
+                }
+                for p in phases(&conn, &id) {
+                    sync_from_execution(&conn, &id, &p);
+                }
+                let ps = phases(&conn, &id);
+                let states: Vec<(String, String)> = ps.iter().map(|p| (p["phase"].as_str().unwrap_or("").to_string(), p["state"].as_str().unwrap_or("").to_string())).collect();
+                let refs: Vec<(&str, &str)> = states.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+                let step = next_step(&refs, vt::ffmpeg_bin().is_some());
+                if step.0 == "start" && step.1.as_deref() == Some("edit") && phase_state(&conn, &id, "edit") == "blocked" {
+                    set_phase(&conn, &id, "edit", "pending", Some("Studio OS assembles the pieces itself."));
+                }
+                step
+            };
+            match step {
+                ("wait", _) => {
+                    idle_waits += 1;
+                    if idle_waits > 3600 {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_secs(2));
+                }
+                ("start", Some(ph)) => {
+                    idle_waits = 0;
+                    match run_phase_inner(&app, id.clone(), ph.clone(), None) {
+                        Ok(v) if v.get("needs_model_approval").is_some() => {
+                            if let Ok(conn) = app.state::<Db>().0.lock() {
+                                set_phase(&conn, &id, &ph, "pending", Some("Needs your OK to use a model for this step. Press Run on this phase to choose it."));
+                            }
+                            break;
+                        }
+                        Ok(_) => std::thread::sleep(std::time::Duration::from_secs(1)),
+                        Err(e) => {
+                            if let Ok(conn) = app.state::<Db>().0.lock() {
+                                set_phase(&conn, &id, &ph, "failed", Some(&e));
+                            }
+                            break;
+                        }
+                    }
+                    notify(&app, &id);
+                }
+                _ => break,
+            }
+        }
+        drivers().lock().unwrap().remove(&id);
+        notify(&app, &id);
+    });
+}
+
+/// After a restart: a step that was running in this process is not running any more, and the
+/// autopilot continues every active campaign. Finished work and caches are reused.
+pub fn resume_all(app: &tauri::AppHandle) {
+    let ids: Vec<String> = {
+        let db = app.state::<Db>();
+        let Ok(conn) = db.0.lock() else { return };
+        let _ = conn.execute("UPDATE campaign_phases SET state='pending', note='Interrupted when the app closed. It continues by itself; finished work is reused.' WHERE state='running' AND phase IN ('inventory','edit','qa')", []);
+        conn.prepare("SELECT id FROM campaigns WHERE state='active'").and_then(|mut s| s.query_map([], |r| r.get::<_, String>(0)).map(|it| it.flatten().collect())).unwrap_or_default()
+    };
+    for id in ids {
+        advance(app, &id);
+    }
+}
+
+/// What each campaign agent is doing right now, for the studio floor. Real phase state only.
+#[tauri::command]
+pub fn campaign_floor(db: State<Db>) -> Result<Vec<Value>, String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    let ids: Vec<(String, String)> = conn.prepare("SELECT id, title FROM campaigns WHERE state='active'").and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map(|it| it.flatten().collect())).map_err(|e| e.to_string())?;
+    let mut out: Vec<Value> = vec![];
+    for (id, _title) in ids {
+        for p in phases(&conn, &id) {
+            let ph = p["phase"].as_str().unwrap_or("");
+            let (mode, label) = match (ph, p["state"].as_str().unwrap_or("")) {
+                ("inventory", "running") => ("inspecting", "Inventory"),
+                ("creative", "running") => ("thinking", "Creative plan"),
+                ("edit", "running") => ("working", "Editing"),
+                ("qa", "running") => ("reviewing", "Quality check"),
+                ("copy", "running") => ("working", "Captions"),
+                (_, "review") => ("asking", "Needs you"),
+                (_, "failed") => ("failed", "Stopped"),
+                _ => continue,
+            };
+            let Some(a) = PHASE_AGENT.iter().find(|x| x.0 == ph) else { continue };
+            out.push(json!({"agent_id": a.1, "mode": mode, "label": label, "campaign_id": id, "phase": ph}));
+        }
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -1973,12 +2288,67 @@ mod tests {
         let (_d, c) = conn();
         let id = create(&c, Some("p1"), "t", "b", vec![]).unwrap();
         let f = activity_feed(&c, &id);
-        assert!(f.iter().any(|e| e["text"].as_str().unwrap().contains("blocked") && e["text"].as_str().unwrap().contains("video.montaje")), "the Productora block is reported: {f:?}");
+        assert!(f.iter().any(|e| e["text"].as_str().unwrap().contains("Campaign created")), "{f:?}");
         assert!(!f.iter().any(|e| e["text"].as_str().unwrap().contains("inventory complete")));
         begin_attempt(&c, &id, "inventory");
         set_phase(&c, &id, "inventory", "failed", Some("volume gone"));
         begin_attempt(&c, &id, "inventory");
         let f = activity_feed(&c, &id);
         assert!(f.iter().any(|e| e["text"].as_str().unwrap().contains("attempt 1 ended as failed")), "{f:?}");
+    }
+
+    #[test]
+    fn the_autopilot_stops_only_where_a_person_decides() {
+        fn all<'a>(a: &'a str, b: &'a str, c: &'a str, d: &'a str, e: &'a str, f: &'a str) -> Vec<(&'static str, &'a str)> { vec![("inventory", a), ("creative", b), ("edit", c), ("qa", d), ("copy", e), ("publish", f)] }
+        assert_eq!(next_step(&all("pending", "pending", "pending", "pending", "pending", "pending"), true), ("start", Some("inventory".into())));
+        assert_eq!(next_step(&all("running", "pending", "pending", "pending", "pending", "pending"), true).0, "wait");
+        assert_eq!(next_step(&all("approved", "review", "pending", "pending", "pending", "pending"), true), ("human", Some("creative".into())));
+        assert_eq!(next_step(&all("approved", "approved", "blocked", "pending", "pending", "pending"), true), ("start", Some("edit".into())));
+        assert_eq!(next_step(&all("approved", "approved", "blocked", "pending", "pending", "pending"), false), ("human", Some("edit".into())));
+        assert_eq!(next_step(&all("approved", "approved", "approved", "review", "pending", "pending"), true), ("human", Some("qa".into())));
+        assert_eq!(next_step(&all("approved", "approved", "approved", "approved", "failed", "pending"), true), ("human", Some("copy".into())));
+        assert_eq!(next_step(&all("approved", "approved", "approved", "approved", "approved", "pending"), true), ("human", Some("publish".into())));
+        assert_eq!(next_step(&all("approved", "approved", "approved", "approved", "approved", "approved"), true).0, "done");
+    }
+
+    #[test]
+    fn clip_selection_is_deterministic_spreads_pieces_and_honours_named_clips() {
+        let clips: Vec<Value> = (0..24).map(|i| json!({"path": format!("/m/clip{i:02}.mov"), "duration": 10.0 + i as f64, "creation_time": format!("2026-10-{:02}", i + 1)})).chain([json!({"path": "/m/short.mov", "duration": 1.0})]).collect();
+        let rep = json!({"clips": clips});
+        let a = select_clips(&rep, 3, 0, "", 4);
+        let b = select_clips(&rep, 3, 1, "", 4);
+        assert_eq!(a, select_clips(&rep, 3, 0, "", 4));
+        assert_eq!(a.len(), 4);
+        assert!(a.iter().all(|s| s.0 != "/m/short.mov" && s.2 <= 3.0 && s.1 >= 0.0));
+        assert!(a.iter().all(|x| !b.iter().any(|y| y.0 == x.0)), "pieces do not share clips");
+        let named = select_clips(&rep, 3, 2, "usa clip07.mov y clip03.mov", 4);
+        assert!(named[0].0.ends_with("clip03.mov") || named[0].0.ends_with("clip07.mov"));
+        assert!(select_clips(&json!({"clips": []}), 3, 0, "", 4).is_empty());
+    }
+
+    #[test]
+    fn assembly_produces_a_vertical_video_of_the_expected_size_and_never_touches_the_sources() {
+        let Some(ff) = vt::ffmpeg_bin() else { return };
+        let dir = std::env::temp_dir().join(format!("sos_asm_{}_{}", std::process::id(), uid()));
+        std::fs::create_dir_all(&dir).unwrap();
+        struct D(PathBuf);
+        impl D { fn path(&self) -> &Path { &self.0 } }
+        let d = D(dir);
+        let mut segs = vec![];
+        for (i, (w, h)) in [(1920, 1080), (1080, 1920)].iter().enumerate() {
+            let p = d.path().join(format!("src{i}.mp4"));
+            let ok = std::process::Command::new(&ff).args(["-y", "-loglevel", "error", "-f", "lavfi", "-i", &format!("testsrc=size={w}x{h}:rate=24:duration=4"), "-pix_fmt", "yuv420p"]).arg(&p).status().unwrap().success();
+            assert!(ok);
+            segs.push((p.to_string_lossy().to_string(), 0.5, 2.0));
+        }
+        let before: Vec<u64> = segs.iter().map(|s| std::fs::metadata(&s.0).unwrap().len()).collect();
+        let out = d.path().join("exports").join("pieza_01_v1.mp4");
+        assemble_piece(&segs, &out, 1080, 1350, 30.0).unwrap();
+        let p = vt::ffprobe(&out).unwrap();
+        assert_eq!(p.display(), (1080, 1350));
+        assert!(p.duration > 3.5 && p.duration < 4.5, "{}", p.duration);
+        assert!(p.acodec.is_none());
+        assert_eq!(before, segs.iter().map(|s| std::fs::metadata(&s.0).unwrap().len()).collect::<Vec<_>>());
+        assert!(!out.with_extension("part.mp4").exists());
     }
 }

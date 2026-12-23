@@ -14,6 +14,7 @@ interface Props {
   activeRuns: AgentRun[];
   workingAgentIds: Set<string>;
   agentModes: Record<string, string>;
+  agentLabels?: Record<string, string>;
   office: ReturnType<typeof useOffice>;
   selectedDept: string | null;
   setSelectedDept: (d: string | null) => void;
@@ -70,6 +71,7 @@ export function StudioHome(props: Props) {
             activeRuns={props.activeRuns}
             workingAgentIds={props.workingAgentIds}
             agentModes={props.agentModes}
+            agentLabels={props.agentLabels}
             selectedDept={props.selectedDept}
             setSelectedDept={props.setSelectedDept}
             selectedAgent={props.selectedAgent}

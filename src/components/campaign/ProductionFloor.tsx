@@ -51,7 +51,7 @@ export type Station = {
   delivered?: string;
 };
 
-const STATE_WORD: Record<StationState, string> = { idle: "Available", working: "Working", reviewing: "Reviewing", waiting: "Waiting for you", blocked: "Blocked", failed: "Failed", done: "Done" };
+const STATE_WORD: Record<StationState, string> = { idle: "Queued", working: "Working", reviewing: "Reviewing", waiting: "Waiting for you", blocked: "Blocked", failed: "Failed", done: "Done" };
 
 export function ProductionFloor({ stations, onOpen }: { stations: Station[]; onOpen: (phase: string) => void }) {
   // Animations run only while the window is visible and only for stations that are really busy.

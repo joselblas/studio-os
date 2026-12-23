@@ -118,6 +118,7 @@ export const api = {
   execStart: (playbookId: string, projectId: string | null, request: string, modelOverride?: string) => invoke<any>("exec_start", { playbookId, projectId, request, modelOverride: modelOverride ?? null }),
   officeState: () => invoke<any>("office_state"),
   campaignList: (projectId?: string | null) => invoke<any[]>("campaign_list", { projectId: projectId ?? null }),
+  campaignFloor: () => invoke<{ agent_id: string; mode: string; label: string; campaign_id: string; phase: string }[]>("campaign_floor"),
   campaignGet: (id: string) => invoke<any>("campaign_get", { id }),
   campaignStart: (projectId: string, brief: string, mediaRoots: string[]) => invoke<{ id: string; inventory_started: boolean; problem: string | null }>("campaign_start", { projectId, brief, mediaRoots }),
   campaignPieceMedia: (pieceId: string, path?: string | null) => invoke<any>("campaign_piece_media", { pieceId, path: path ?? null }),

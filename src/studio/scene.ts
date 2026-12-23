@@ -25,6 +25,7 @@ export interface StudioSceneHandle {
   focusDepartment: (deptId: string | null) => void;
   setAgentWorking: (agentId: string, working: boolean) => void;
   setAgentMode: (agentId: string, mode: string) => void;
+  setAgentLabel: (agentId: string, text: string | null) => void;
   setSelectedDepartment: (deptId: string | null) => void;
   setActiveDepartments: (ids: string[]) => void;
 }
@@ -45,6 +46,12 @@ interface AgentState {
   rig: AgentRig;
   baseY: number;
   baseX?: number;
+  baseZ?: number;
+  /** Where this agent walks to when working: the open floor in front of the room's props. */
+  tx: number;
+  tz: number;
+  bubble?: THREE.Sprite;
+  bubbleText?: string;
 }
 
 export function createStudioScene(
@@ -301,7 +308,8 @@ export function createStudioScene(
       rig.group.add(plate);
     }
 
-    agentStates.push({ agentId: agent.id, deptId: dept.id, rig, baseY: 0.12 });
+    const side = idx % 2 === 0 ? -1 : 1;
+    agentStates.push({ agentId: agent.id, deptId: dept.id, rig, baseY: 0.12, tx: dept.x + side * 0.9, tz: dept.z + 1.25 + (idx % 3) * 0.25 });
   }
 
   // ---------- selection ring ----------
@@ -432,8 +440,37 @@ export function createStudioScene(
         case "ready": speed = 5; amp = 0.1; yaw = 0; aL = aR = -2.5 + Math.sin(t * 4 + ph) * 0.15; halo = true; haloColor = 0x4ade80; break;
         case "failed": speed = 2; amp = 0.01; yaw = Math.sin(t * 18 + ph) * 0.4; pitch = 0.5; aL = aR = -0.1; halo = true; haloColor = 0xf87171; haloSpeed = 0.5; break;
       }
+      // Agents who are busy leave the desk now and then: walk to the open floor, work there, walk back.
+      st.baseZ ??= rig.group.position.z;
+      const busyMode = rig.working || m === "working" || m === "inspecting" || m === "thinking" || m === "reviewing";
+      let walkK = 0, walking = false, face = Math.PI, heading = 0;
+      if (busyMode) {
+        const cyc = (t + ph * 2) % 14;
+        const sm = (x: number) => x * x * (3 - 2 * x);
+        if (cyc >= 7 && cyc < 9) { walkK = sm((cyc - 7) / 2); walking = true; heading = 1; }
+        else if (cyc >= 9 && cyc < 11.5) { walkK = 1; face = 0; }
+        else if (cyc >= 11.5 && cyc < 13.5) { walkK = 1 - sm((cyc - 11.5) / 2); walking = true; heading = -1; }
+      }
+      const ox = st.baseX + (st.tx - st.baseX) * walkK, oz = st.baseZ + (st.tz - st.baseZ) * walkK;
+      if (walking) {
+        const vx = (st.tx - st.baseX) * heading, vz = (st.tz - st.baseZ) * heading;
+        face = Math.atan2(vx, vz);
+        speed = 11; amp = 0.07;
+        aL = -0.4 + Math.sin(t * 11 + ph) * 0.7;
+        aR = -0.4 - Math.sin(t * 11 + ph) * 0.7;
+        yaw = 0; halo = false;
+      } else if (walkK === 1) {
+        speed = 3; amp = 0.03;
+        aR = -1.9 + Math.sin(t * 3 + ph) * 0.35;
+        aL = -0.5;
+        yaw = Math.sin(t * 1.4 + ph) * 0.5;
+      }
+      let dyaw = face - rig.group.rotation.y;
+      dyaw = Math.atan2(Math.sin(dyaw), Math.cos(dyaw));
+      rig.group.rotation.y += dyaw * Math.min(1, dt * 8);
+      rig.group.position.z = oz;
       rig.group.position.y = baseY + Math.abs(Math.sin(t * speed + ph)) * amp;
-      rig.group.position.x = st.baseX + dx;
+      rig.group.position.x = ox + dx;
       rig.armL.rotation.x = aL;
       rig.armR.rotation.x = aR;
       rig.head.rotation.y = yaw;
@@ -524,6 +561,25 @@ export function createStudioScene(
     setAgentWorking(agentId, working) {
       const st = agentStates.find((a) => a.agentId === agentId);
       if (st) st.rig.working = working;
+    },
+    setAgentLabel(agentId, text) {
+      const st = agentStates.find((a) => a.agentId === agentId);
+      if (!st || st.bubbleText === (text ?? undefined)) return;
+      st.bubbleText = text ?? undefined;
+      if (!text) {
+        if (st.bubble) st.bubble.visible = false;
+        return;
+      }
+      if (!st.bubble) {
+        st.bubble = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: false, toneMapped: false, fog: false }));
+        st.bubble.scale.set(2.4, 0.6, 1);
+        st.bubble.position.set(0, 2.1, 0);
+        st.bubble.renderOrder = 12;
+        st.rig.group.add(st.bubble);
+      }
+      (st.bubble.material as THREE.SpriteMaterial).map = getLabelTexture(text, st.rig.homeColor as string);
+      (st.bubble.material as THREE.SpriteMaterial).needsUpdate = true;
+      st.bubble.visible = true;
     },
     setAgentMode(agentId, mode) {
       const st = agentStates.find((a) => a.agentId === agentId);

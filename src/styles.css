@@ -2351,3 +2351,8 @@ code {
 @media (prefers-reduced-motion: reduce) {
   .cmp-floor .cmp-char, .cmp-floor .cmp-badge { animation: none !important; }
 }
+
+.cmp-auto { margin: 12px 0 0; font-size: 13px; color: var(--ink-2, inherit); }
+.cmp-auto[data-live="1"] b::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; background: var(--signal); animation: cmp-blink 1s steps(2) infinite; }
+.cmp-attention[data-tone="bad"] { border-color: var(--st-bad, #b3261e); background: transparent; color: var(--st-bad, #b3261e); }
+@media (prefers-reduced-motion: reduce) { .cmp-auto[data-live="1"] b::before { animation: none; } }

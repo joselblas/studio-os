@@ -68,13 +68,14 @@ pub fn run() {
                 // The office discovers machines, executors, models and tools in the background.
                 office::spawn_background(handle.clone());
             memory::spawn_background(handle.clone());
+                campaign::resume_all(&handle);
                 use tauri::Emitter;
                 let _ = handle.emit("studio://data-changed", ());
             });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            campaign::campaign_create, campaign::campaign_start, campaign::campaign_piece_media, campaign::media_folders, campaign::media_folder_add, campaign::media_folder_remove, campaign::campaign_list, campaign::campaign_get, campaign::campaign_set_config, campaign::campaign_set_state, campaign::campaign_run_phase, campaign::campaign_attach_exports, campaign::campaign_review_phase, campaign::campaign_piece_update, campaign::campaign_piece_spec, campaign::campaign_claim_set, campaign::campaign_publication, campaign::campaign_guide, campaign::campaign_revise, campaign::campaign_image,
+            campaign::campaign_create, campaign::campaign_start, campaign::campaign_floor, campaign::campaign_piece_media, campaign::media_folders, campaign::media_folder_add, campaign::media_folder_remove, campaign::campaign_list, campaign::campaign_get, campaign::campaign_set_config, campaign::campaign_set_state, campaign::campaign_run_phase, campaign::campaign_attach_exports, campaign::campaign_review_phase, campaign::campaign_piece_update, campaign::campaign_piece_spec, campaign::campaign_claim_set, campaign::campaign_publication, campaign::campaign_guide, campaign::campaign_revise, campaign::campaign_image,
             memory::memory_status, memory::memory_sync, memory::memory_search, office::office_state, office::office_rediscover, office::office_set_mode, office::office_allow_executor,
             commands::bootstrap,
             commands::create_project,

@@ -35,6 +35,16 @@ export default function App() {
   const [execBusy, setExecBusy] = useState<Record<string, { department: string; agent_id: string | null }>>({});
   // Executions waiting for a human decision: the specialist is shown asking for approval.
   const [execReview, setExecReview] = useState<Record<string, string | null>>({});
+  // What the campaign agents are doing right now (real phase state), for the studio floor.
+  const [campaignFloor, setCampaignFloor] = useState<{ agent_id: string; mode: string; label: string }[]>([]);
+  useEffect(() => {
+    let alive = true;
+    const load = () => api.campaignFloor().then((r) => { if (alive) setCampaignFloor(r); }).catch(() => {});
+    load();
+    const un = [listen("campaign://update", load), listen("exec://update", load)];
+    const iv = window.setInterval(() => { if (!document.hidden) load(); }, 4000);
+    return () => { alive = false; window.clearInterval(iv); un.forEach((u) => u.then((f) => f())); };
+  }, []);
   const office = useOffice(data?.agents ?? []);
   useEffect(() => {
     api.execList(null, null).then((l) => {
@@ -219,6 +229,8 @@ export default function App() {
   if (office.snap === null && Object.keys(office.modes).length === 0) for (const a of data.agents) agentModes[a.id] = "idle";
   for (const id of Object.values(execReview)) if (id) agentModes[id] = "asking";
   for (const id of workingAgentIds) agentModes[id] = "working";
+  const agentLabels: Record<string, string> = {};
+  for (const f of campaignFloor) { agentModes[f.agent_id] = f.mode; agentLabels[f.agent_id] = f.label; if (["working", "inspecting", "thinking", "reviewing"].includes(f.mode)) workingAgentIds.add(f.agent_id); }
 
   return (
     <div className="app">
@@ -250,6 +262,7 @@ export default function App() {
             activeRuns={activeRuns}
             workingAgentIds={workingAgentIds}
             agentModes={agentModes}
+            agentLabels={agentLabels}
             office={office}
             selectedDept={selectedDept}
             setSelectedDept={setSelectedDept}

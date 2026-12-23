@@ -119,12 +119,14 @@ export function CampaignPanel({ projectId, projects, showToast }: Props) {
       : state === "waiting" ? (p?.note || "Waiting for your approval")
       : state === "blocked" || state === "failed" ? (p?.note || "Blocked")
       : state === "done" ? (p?.note || "Finished")
-      : (p?.detail?.blocked_by ?? []).length ? `Waiting for ${PHASES.find((x) => (p.detail.blocked_by[0] as string).includes(x.id))?.label ?? "an earlier phase"}` : "Available";
+      : (p?.detail?.blocked_by ?? []).length ? `Waiting for ${PHASES.find((x) => (p.detail.blocked_by[0] as string).includes(x.id))?.label ?? "an earlier phase"}` : "Starts by itself";
     return { phase: ph.id, label: ph.floor, agent, color: st.color, hair: st.hair, state, doing, delivered: state === "done" && arts.length ? arts[arts.length - 1].label : undefined };
   }), [phases]);
 
   const tokens = d?.costs ? d.costs.measured_tokens_in + d.costs.measured_tokens_out : 0;
   const needsYou = phases.filter((p) => p.state === "review");
+  const autoBusy = phases.some((p) => p.state === "running" || (p.state === "pending" && phases.slice(0, PHASES.findIndex((x) => x.id === p.phase)).every((q) => q.state === "approved") && p.phase !== "publish" && c?.state === "active" && !(p.note ?? "").startsWith("Needs your OK")));
+  const uploadNext = phases.find((p) => p.phase === "copy")?.state === "approved" && phases.find((p) => p.phase === "publish")?.state !== "approved";
 
   const create = async () => {
     if (!newProject || !brief.trim()) return;
@@ -152,8 +154,8 @@ export function CampaignPanel({ projectId, projects, showToast }: Props) {
           </select>
           <textarea className="input" rows={4} placeholder="For example: a 2026 audiovisual summary using videos from every campaign of the year, the best moments, six reels for Instagram and Facebook." value={brief} onChange={(e) => setBrief(e.target.value)} />
           {newProject && <FolderPicker projectId={newProject} selected={roots} onChange={setRoots} showToast={showToast} />}
-          <p className="cmp-sub">Studio OS already knows the client's approved documents and brand values. It starts the read-only inventory of the selected folders as soon as you create the campaign.</p>
-          <button className="btn primary" disabled={busy || !newProject || !brief.trim()} onClick={create}>Create campaign and start the inventory</button>
+          <p className="cmp-sub">Studio OS already knows the client's approved documents and brand values. As soon as you create the campaign Studio OS runs the whole production by itself and only asks you to confirm or to upload the video.</p>
+          <button className="btn primary" disabled={busy || !newProject || !brief.trim()} onClick={create}>Create campaign and start</button>
         </section>
       )}
 
@@ -173,7 +175,13 @@ export function CampaignPanel({ projectId, projects, showToast }: Props) {
             </div>
           </header>
 
-          {needsYou.length > 0 && <div className="cmp-attention" role="status">Needs you: {needsYou.map((p) => PHASES.find((x) => x.id === p.phase)?.label).join(", ")}</div>}
+          {c.state === "active" && (
+            <p className="cmp-auto" role="status" data-live={autoBusy ? "1" : "0"}>
+              <b>Autopilot</b> {autoBusy ? "is working on this campaign by itself." : needsYou.length || uploadNext ? "is waiting for you." : "is idle."} It stops only to ask you to confirm the plan, review the videos, approve captions, and to upload to Meta.
+            </p>
+          )}
+          {(needsYou.length > 0 || uploadNext) && <div className="cmp-attention" role="status">Needs you: {[...needsYou.map((p) => PHASES.find((x) => x.id === p.phase)?.label), ...(uploadNext ? ["Upload to Meta Business Suite when you are ready"] : [])].join(", ")}</div>}
+          {phases.filter((p) => p.state === "failed").map((p) => <div key={p.phase} className="cmp-attention" data-tone="bad" role="alert">{PHASES.find((x) => x.id === p.phase)?.label} stopped: {p.note}</div>)}
 
           <h3 className="res-h">In production</h3>
           <ProductionFloor stations={stations} onOpen={(ph) => { setOpenPhase(ph); document.getElementById("cmp-pipeline")?.scrollIntoView({ block: "start" }); }} />
@@ -208,7 +216,7 @@ export function CampaignPanel({ projectId, projects, showToast }: Props) {
                         {(p.history ?? []).length > 0 && (<><dt>Earlier attempts</dt><dd>{(p.history as any[]).map((h) => `#${h.attempt} ${h.state}`).join(" · ")} (kept)</dd></>)}
                       </dl>
                       <div className="cmp-actions">
-                        {ph.id !== "publish" && ph.id !== "edit" && p.state !== "running" && p.state !== "review" && !(p.state === "approved" && ph.id !== "inventory") && (
+                        {ph.id !== "publish" && (p.state === "failed" || p.state === "rejected" || (p.state === "pending" && (p.note ?? "").startsWith("Needs your OK")) || (p.state === "approved" && ph.id === "inventory")) && (
                           <button className="btn small" disabled={busy || c.state !== "active" || (p.detail?.blocked_by ?? []).length > 0} onClick={() => act(() => api.campaignRunPhase(c.id, ph.id), `${ph.label} started`)}>{p.state === "failed" || p.state === "rejected" ? "Retry" : p.state === "approved" ? "Run again" : "Run"}</button>
                         )}
                         {p.state === "review" && p.gate !== "none" && p.gate !== "publication" && (
