@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (autopilot branch)
+## 0.6.0
 
 - Campaign autopilot: a campaign now runs every phase that needs no decision by itself (inventory, creative plan, assembly, technical QA, captions) and stops only to ask you to confirm the plan, review the videos, approve captions and upload to Meta. It resumes after a restart and reuses finished work.
 - Editing no longer waits for Productora: Studio OS assembles each piece with ffmpeg (short real segments, 4x5, silent audio track) into its own folder. The selection is mechanical, nobody has watched the clips, so the visual review decides.
