@@ -83,7 +83,7 @@ pub fn capability_matrix() -> Vec<Value> {
         item("Transcription", if whisper { "available" } else { "pending" }, if whisper { "a Whisper command exists on this Mac but no Studio OS phase calls it yet".into() } else { "no Whisper command found on this Mac; not part of this release".into() }),
         item("Semantic analysis (people, products, moments)", "pending", "no vision or transcript pipeline; clips are never described as containing anything".into()),
         item("Creative plan and copy", "implemented", "through the executors you allowed; checked only with real runs".into()),
-        item("Editing and motion design", if have("ffmpeg") { "implemented" } else { "pending" }, if have("ffmpeg") { "Studio OS assembles each piece with ffmpeg: short real segments, scaled and cropped, no audio, no motion graphics. The selection is mechanical (nobody has watched the clips), so the visual review decides. Productora can replace it later".into() } else { "ffmpeg not installed".into() }),
+        item("Editing and motion design", if have("ffmpeg") { "implemented" } else { "pending" }, if have("ffmpeg") { "Studio OS assembles each piece with ffmpeg: short real segments, scaled and cropped, silent audio track, no motion graphics. The selection is mechanical (nobody has watched the clips), so the visual review decides. Productora can replace it later".into() } else { "ffmpeg not installed".into() }),
         item("Technical QA of exports", if have("ffmpeg") { "implemented" } else { "pending" }, "dimensions, codec, fps, integrity, black frames, loudness, peaks, frame sheet; text and framing need a person".into()),
         item("Fact registry and publication rules", "implemented", "tested with synthetic cases".into()),
         item("Meta Business Suite", "guided", "checklist and per-publication approval; uploading, scheduling and verifying are done by you".into()),
@@ -1778,6 +1778,21 @@ pub fn select_clips(report: &Value, piece_count: usize, piece_idx: usize, concep
     }).collect()
 }
 
+/// Inventory paths are relative to their folder (and prefixed with the folder name when there are several).
+pub fn resolve_clip(roots: &[String], rel: &str) -> Option<PathBuf> {
+    for r in roots {
+        let root = Path::new(r);
+        let label = root.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let candidates = [Some(root.join(rel)), rel.strip_prefix(&format!("{label}/")).map(|x| root.join(x))];
+        for c in candidates.into_iter().flatten() {
+            if c.is_file() {
+                return Some(c);
+            }
+        }
+    }
+    None
+}
+
 fn assemble_piece(segs: &[(String, f64, f64)], out: &Path, w: i64, h: i64, fps: f64) -> Result<(), String> {
     let ff = vt::ffmpeg_bin().ok_or("ffmpeg is not installed")?;
     if let Some(d) = out.parent() {
@@ -1795,7 +1810,9 @@ fn assemble_piece(segs: &[(String, f64, f64)], out: &Path, w: i64, h: i64, fps: 
         filt.push_str(&format!("[v{i}]"));
     }
     filt.push_str(&format!("concat=n={}:v=1:a=0[v]", segs.len()));
-    cmd.args(["-filter_complex", &filt, "-map", "[v]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]).arg(&tmp);
+    // Meta wants an audio track: a silent one, since no music or voice is added here.
+    cmd.args(["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]);
+    cmd.args(["-filter_complex", &filt, "-map", "[v]", "-map", &format!("{}:a", segs.len()), "-shortest", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-r", &format!("{fps}"), "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart"]).arg(&tmp);
     let o = cmd.output().map_err(|e| e.to_string())?;
     if !o.status.success() {
         let _ = std::fs::remove_file(&tmp);
@@ -1823,7 +1840,7 @@ fn run_edit(app: tauri::AppHandle, id: String, c: Value) -> Result<Value, String
         activity(&app, "bda082d4-3aa3-4e65-967a-f82d13cebdd5", "working", "Reel assembles the pieces with ffmpeg");
         let fmt = vt::formats(&c["config"]["formats"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect::<Vec<_>>()).unwrap_or_default())[0].clone();
         let (mut steps, mut evidence, mut errors) = (vec![], vec![], vec![]);
-        let mut md = String::from("# Assembly of the pieces\nBuilt by Studio OS with ffmpeg from the technical inventory: short segments of real clips, scaled and cropped to the format, joined in order, without audio. Nobody has watched the clips: the choice is mechanical, so the visual review is what decides.\n\n");
+        let mut md = String::from("# Assembly of the pieces\nBuilt by Studio OS with ffmpeg from the technical inventory: short segments of real clips, scaled and cropped to the format, joined in order, with a silent audio track (no music or voice is added). Nobody has watched the clips: the choice is mechanical, so the visual review is what decides.\n\n");
         let n = pcs.len();
         for (i, p) in pcs.iter().enumerate() {
             let pos = p["position"].as_i64().unwrap_or(0);
@@ -1834,7 +1851,8 @@ fn run_edit(app: tauri::AppHandle, id: String, c: Value) -> Result<Value, String
                 steps.push(st("assemble", "done", &format!("piece {pos}: reused, nothing changed since the last assembly")));
                 continue;
             }
-            let segs = select_clips(&report, n, i, p["concept"].as_str().unwrap_or(""), 4);
+            let roots = roots_of(&c["config"]);
+            let segs: Vec<(String, f64, f64)> = select_clips(&report, n, i, p["concept"].as_str().unwrap_or(""), 4).into_iter().map(|(rel, a, b)| (resolve_clip(&roots, &rel).map(|x| x.to_string_lossy().to_string()).unwrap_or(rel), a, b)).collect();
             let missing: Vec<&String> = segs.iter().map(|s| &s.0).filter(|x| !Path::new(x.as_str()).is_file()).collect();
             if segs.is_empty() || !missing.is_empty() {
                 let why = if segs.is_empty() { "the inventory has no usable clip".to_string() } else { format!("a source clip is not reachable ({}): connect the disk and try again", missing[0]) };
@@ -1842,7 +1860,7 @@ fn run_edit(app: tauri::AppHandle, id: String, c: Value) -> Result<Value, String
                 steps.push(st("assemble", "failed", &format!("piece {pos}: {why}")));
                 continue;
             }
-            match assemble_piece(&segs, &out, fmt.w, fmt.h, 30.0) {
+            match assemble_piece(&segs, &out, fmt.w, fmt.h, fmt.fps) {
                 Ok(()) => {
                     md.push_str(&format!("## Piece {pos}: {}\n", p["title"].as_str().unwrap_or("")));
                     for (path, start, len) in &segs {
@@ -1861,7 +1879,7 @@ fn run_edit(app: tauri::AppHandle, id: String, c: Value) -> Result<Value, String
                         }
                         np["export_path"] = json!(out.to_string_lossy());
                         np["qa"] = json!({});
-                        np["spec"]["assembly"] = json!({"segments": segs.iter().map(|s| json!({"path": s.0, "start": s.1, "length": s.2})).collect::<Vec<_>>(), "audio": "none", "selection": "mechanical, not watched"});
+                        np["spec"]["assembly"] = json!({"segments": segs.iter().map(|s| json!({"path": s.0, "start": s.1, "length": s.2})).collect::<Vec<_>>(), "audio": "silent track", "selection": "mechanical, not watched"});
                         save_piece(&conn, &np);
                         add_artifact(&conn, &id, "edit", &format!("Piece {pos} export (attempt {attempt})"), &out.to_string_lossy(), "video", attempt);
                     }
@@ -2343,12 +2361,28 @@ mod tests {
         }
         let before: Vec<u64> = segs.iter().map(|s| std::fs::metadata(&s.0).unwrap().len()).collect();
         let out = d.path().join("exports").join("pieza_01_v1.mp4");
-        assemble_piece(&segs, &out, 1080, 1350, 30.0).unwrap();
+        assemble_piece(&segs, &out, 1080, 1350, 24.0).unwrap();
         let p = vt::ffprobe(&out).unwrap();
         assert_eq!(p.display(), (1080, 1350));
         assert!(p.duration > 3.5 && p.duration < 4.5, "{}", p.duration);
-        assert!(p.acodec.is_none());
+        assert_eq!(p.acodec.as_deref(), Some("aac"));
+        assert!((p.fps - 24.0).abs() < 0.1, "{}", p.fps);
         assert_eq!(before, segs.iter().map(|s| std::fs::metadata(&s.0).unwrap().len()).collect::<Vec<_>>());
         assert!(!out.with_extension("part.mp4").exists());
+    }
+
+    #[test]
+    fn clip_paths_resolve_against_one_or_several_folders() {
+        let dir = std::env::temp_dir().join(format!("sos_res_{}_{}", std::process::id(), uid()));
+        let (a, b) = (dir.join("obra"), dir.join("tienda"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(a.join("c1.mp4"), "x").unwrap();
+        std::fs::write(b.join("c2.mp4"), "x").unwrap();
+        let roots = vec![a.to_string_lossy().to_string(), b.to_string_lossy().to_string()];
+        assert_eq!(resolve_clip(&roots, "obra/c1.mp4"), Some(a.join("c1.mp4")));
+        assert_eq!(resolve_clip(&roots, "tienda/c2.mp4"), Some(b.join("c2.mp4")));
+        assert_eq!(resolve_clip(&roots[..1], "c1.mp4"), Some(a.join("c1.mp4")));
+        assert_eq!(resolve_clip(&roots, "obra/missing.mp4"), None);
     }
 }

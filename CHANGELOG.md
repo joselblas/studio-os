@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased (autopilot branch)
+
+- Campaign autopilot: a campaign now runs every phase that needs no decision by itself (inventory, creative plan, assembly, technical QA, captions) and stops only to ask you to confirm the plan, review the videos, approve captions and upload to Meta. It resumes after a restart and reuses finished work.
+- Editing no longer waits for Productora: Studio OS assembles each piece with ffmpeg (short real segments, 4x5, silent audio track) into its own folder. The selection is mechanical, nobody has watched the clips, so the visual review decides.
+- Studio floor: campaign agents leave their desks, walk, work standing up and carry a label with what they are doing, from real phase state.
+
 ## 0.5.0
 
 - Shared memory for every specialist, built on bagsearch with the trimmed English and Spanish Granite model. Approved knowledge and accepted decisions are mirrored as Markdown (one scope per client, one index per scope) and searched by keyword, meaning or both before each chat answer and each specialist task, whichever executor runs. Sync is central, incremental and never blocks startup. Memory status appears in Resources and AI Lab. See docs/architecture/2026-12-22-shared-memory-bagsearch.md.
