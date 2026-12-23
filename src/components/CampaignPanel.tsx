@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { open as pickFolder } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api } from "../api";
+import { AskBar } from "../vendor/ai-core-ui";
 import { ProductionFloor, stationState, type Station } from "./campaign/ProductionFloor";
 import { PieceCard } from "./campaign/PieceCard";
 
@@ -76,7 +77,6 @@ export function CampaignPanel({ projectId, projects, showToast }: Props) {
   const [openPhase, setOpenPhase] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [newProject, setNewProject] = useState<string>(projectId ?? "");
-  const [brief, setBrief] = useState("");
   const [roots, setRoots] = useState<string[]>([]);
   const [revise, setRevise] = useState("");
   const [tz, setTz] = useState("");
@@ -128,11 +128,11 @@ export function CampaignPanel({ projectId, projects, showToast }: Props) {
   const autoBusy = phases.some((p) => p.state === "running" || (p.state === "pending" && phases.slice(0, PHASES.findIndex((x) => x.id === p.phase)).every((q) => q.state === "approved") && p.phase !== "publish" && c?.state === "active" && !(p.note ?? "").startsWith("Needs your OK")));
   const uploadNext = phases.find((p) => p.phase === "copy")?.state === "approved" && phases.find((p) => p.phase === "publish")?.state !== "approved";
 
-  const create = async () => {
-    if (!newProject || !brief.trim()) return;
+  const create = async (brief: string) => {
+    if (!newProject) return;
     const r = await act(() => api.campaignStart(newProject, brief.trim(), roots), "Campaign created");
     if (r?.id) {
-      setSel(r.id); setCreating(false); setBrief("");
+      setSel(r.id); setCreating(false);
       if (r.problem) showToast(r.problem, true); else if (r.inventory_started) showToast("Dante started the inventory");
     }
   };
@@ -148,14 +148,14 @@ export function CampaignPanel({ projectId, projects, showToast }: Props) {
 
       {creating && (
         <section className="cmp-new">
-          <h3 className="res-h">Tell the producer what you want</h3>
-          <select className="input" value={newProject} onChange={(e) => setNewProject(e.target.value)} aria-label="Project">
-            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
-          <textarea className="input" rows={4} placeholder="For example: a 2026 audiovisual summary using videos from every campaign of the year, the best moments, six reels for Instagram and Facebook." value={brief} onChange={(e) => setBrief(e.target.value)} />
+          <h2>What should Dante produce?</h2>
+          <p className="cmp-sub">Say it in one line and point at the videos. The studio runs the whole production and only stops for your OK.</p>
           {newProject && <FolderPicker projectId={newProject} selected={roots} onChange={setRoots} showToast={showToast} />}
-          <p className="cmp-sub">Studio OS already knows the client's approved documents and brand values. As soon as you create the campaign Studio OS runs the whole production by itself and only asks you to confirm or to upload the video.</p>
-          <button className="btn primary" disabled={busy || !newProject || !brief.trim()} onClick={create}>Create campaign and start</button>
+          <AskBar onSend={create} placeholder="Six reels with the best moments of 2026, for Instagram and Facebook" sendLabel="Start the campaign" tools={projectId ? undefined : (
+            <select className="model-pick" value={newProject} onChange={(e) => setNewProject(e.target.value)} aria-label="Project">
+              {projects.filter((p) => p.id !== "studio-inbox").map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          )} />
         </section>
       )}
 

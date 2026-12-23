@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { createStudioScene, StudioSceneHandle } from "../studio/scene";
 import { DEPT_MAP } from "../studio/departments";
 import type { AgentRun, Bootstrap } from "../types";
-import { api } from "../api";
+import { DOCK_EVENT } from "../studio-context";
 import { Icon } from "../components/Icon";
 
 interface Props {
@@ -17,6 +17,8 @@ interface Props {
   enterRoom?: (id: string) => void;
   selectedAgent: string | null;
   setSelectedAgent: (a: string | null) => void;
+  /** The small live view: no panels, clicks go straight to the room or the work. */
+  compact?: boolean;
   onReload: () => void;
   showToast: (msg: string, error?: boolean) => void;
 }
@@ -30,7 +32,7 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 export function StudioView(props: Props) {
-  const { data, workingAgentIds, agentModes, agentLabels, selectedDept, setSelectedDept, selectedAgent, setSelectedAgent, showToast } = props;
+  const { data, workingAgentIds, agentModes, agentLabels, selectedDept, setSelectedDept, selectedAgent, setSelectedAgent } = props;
   const containerRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<StudioSceneHandle | null>(null);
 
@@ -50,19 +52,25 @@ export function StudioView(props: Props) {
   // Create scene once; update dynamic bits via effects.
   useEffect(() => {
     if (!containerRef.current) return;
-    const handle = createStudioScene(containerRef.current, {
+    let handle: StudioSceneHandle;
+    try {
+      handle = createStudioScene(containerRef.current, {
+      overview: props.compact,
       agents: agentsForScene,
       activeDepartments,
       onDepartmentClick: (deptId) => {
         if (deptId === "studio") return; // the reception is not a room
         setSelectedDept(deptId);
-        setSelectedAgent(null);
+        if (!props.compact) setSelectedAgent(null);
       },
       onAgentClick: (agentId) => {
         setSelectedAgent(agentId);
-        setSelectedDept(null);
+        if (!props.compact) setSelectedDept(null);
       },
-    });
+      });
+    } catch {
+      return; // no 3D on this machine: the lists beside it say the same in words
+    }
     sceneRef.current = handle;
     return () => {
       handle.dispose();
@@ -71,10 +79,17 @@ export function StudioView(props: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // The small view looks at the room where someone is working, and at the whole floor when several are.
+  const busyRooms = props.compact ? [...new Set(data.agents.filter((a) => ["working", "thinking", "inspecting", "reviewing"].includes(agentModes?.[a.id] ?? "")).map((a) => (a.lead_of === "studio" || a.department === "operations" ? "studio" : a.department)))].sort().join() : "";
   useEffect(() => {
+    if (props.compact) sceneRef.current?.follow(busyRooms && !busyRooms.includes(",") ? busyRooms : null);
+  }, [busyRooms, props.compact]);
+
+  useEffect(() => {
+    if (props.compact) return;
     sceneRef.current?.setSelectedDepartment(selectedDept);
     sceneRef.current?.focusDepartment(selectedDept);
-  }, [selectedDept]);
+  }, [selectedDept, props.compact]);
 
   useEffect(() => {
     for (const agent of data.agents) {
@@ -106,6 +121,7 @@ export function StudioView(props: Props) {
   return (
     <div className="studio-wrap">
       <div className="studio-canvas" ref={containerRef} />
+      {!props.compact && (<>
 
       <div className="studio-topbar">
         <div className="studio-stats">
@@ -150,9 +166,6 @@ export function StudioView(props: Props) {
               {workingAgentIds.has(agent.id) ? "Working" : agent.status}
             </span>
             <span className="badge">Autonomy L{agent.autonomy_level}</span>
-            <span className={`badge ${agent.provider === "simulation" ? "sim" : "live"}`}>
-              {agent.provider === "simulation" ? "Simulated provider" : "Live provider"}
-            </span>
           </div>
           <div className="dept-section">
             <h4>Assigned tasks</h4>
@@ -169,20 +182,7 @@ export function StudioView(props: Props) {
               ))}
           </div>
           <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
-            <button
-              className="btn primary small"
-              disabled={workingAgentIds.has(agent.id)}
-              onClick={async () => {
-                try {
-                  await api.runAgentTask(agent.id);
-                  showToast(`${agent.name} picked up a task`);
-                } catch (e) {
-                  showToast(String(e), true);
-                }
-              }}
-            >
-              <Icon name="play" size={12} /> Give a task
-            </button>
+            <button className="btn primary small" onClick={() => window.dispatchEvent(new CustomEvent(DOCK_EVENT, { detail: `${agent.name}, ` }))}>Ask {agent.name} for something</button>
           </div>
         </div>
       )}
@@ -247,6 +247,7 @@ export function StudioView(props: Props) {
           </div>
         </div>
       )}
+      </>)}
     </div>
   );
 }

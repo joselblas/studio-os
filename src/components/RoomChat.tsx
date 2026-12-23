@@ -1,338 +1,205 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { AskBar, Character } from "../vendor/ai-core-ui";
 import { api } from "../api";
 import { DEPT_MAP } from "../studio/departments";
+import { useAskRequests, useStudio } from "../studio-context";
 import type { ChatMessage, ChatModels, ChatRoute } from "../types";
 import { Icon } from "./Icon";
+import { JobCard } from "./JobCard";
 import { Markdown } from "./Markdown";
+import { AllowExecutors, ModelChoice, type Needs } from "./ModelChoice";
 
 interface Props {
   department: string;
   projectId: string | null;
-  projectName: string | null;
+  projectName?: string | null;
+  placeholder: string;
   suggestions: string[];
-  showToast: (msg: string, error?: boolean) => void;
-  onReload: () => Promise<void>;
-  greeting?: string;
-  /** Reception hands a conversation to a room (and project). */
-  onOpenRoom?: (room: string, projectId: string | null) => void;
+  /** What the empty conversation shows above the suggestions. */
+  welcome?: ReactNode;
+  autoFocus?: boolean;
 }
 
-const INTENT_LABEL: Record<string, string> = { question: "Question", proposal: "Proposal", task: "Task request" };
-
-export function RoomChat({ department, projectId, projectName, suggestions, showToast, onReload, greeting, onOpenRoom }: Props) {
+/** A conversation where asking is enough: the studio does it, shows who is on it and brings it back here. */
+export function RoomChat({ department, projectId, placeholder, suggestions, welcome, autoFocus }: Props) {
+  const { toast, data } = useStudio();
   const [threadId, setThreadId] = useState<string | null>(null);
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[] | null>(null);
   const [progress, setProgress] = useState<Record<string, string>>({});
-  const [text, setText] = useState("");
-  const [model, setModel] = useState<string>("");
-  const [models, setModels] = useState<ChatModels | null>(null);
-  const [preview, setPreview] = useState<ChatRoute | null>(null);
-  const [sending, setSending] = useState(false);
-  const endRef = useRef<HTMLDivElement>(null);
+  const [model, setModel] = useState("");
+  const bar = useRef<{ fill: (t: string) => void; focus: () => void }>(null);
+  const log = useRef<HTMLDivElement>(null);
+  const pinned = useRef(true);
+  const lastTop = useRef(0);
+  useAskRequests((t) => bar.current?.fill(t), true);
 
   const load = useCallback(async () => {
     const t = await api.chatThread(department, projectId);
     setThreadId(t.thread_id);
     setMessages(t.messages);
   }, [department, projectId]);
-
   useEffect(() => {
-    setMessages([]);
-    setPreview(null);
-    load().catch((e) => showToast(String(e), true));
-  }, [load, showToast]);
-
-  useEffect(() => {
-    api.chatModels().then(setModels).catch(() => {});
-  }, []);
+    setMessages(null);
+    pinned.current = true;
+    load().catch((e) => { setMessages([]); toast(String(e), true); });
+  }, [load, toast]);
 
   useEffect(() => {
     const un = listen<{ thread_id: string; message_id: string; status: string; progress: string }>("chat://update", (ev) => {
       const u = ev.payload;
       if (u.thread_id !== threadId) return;
-      if (u.status === "pending") {
-        setProgress((p) => ({ ...p, [u.message_id]: u.progress }));
-      } else {
-        load();
-      }
+      if (u.status === "pending") setProgress((p) => ({ ...p, [u.message_id]: u.progress }));
+      else void load();
     });
-    return () => {
-      un.then((f) => f());
-    };
+    return () => { un.then((f) => f()); };
   }, [threadId, load]);
 
+  // Stay at the end while it grows, unless the person scrolled up to read.
   useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "end" });
-  }, [messages.length, progress]);
+    const el = log.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => { if (pinned.current) el.scrollTop = el.scrollHeight; });
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    return () => ro.disconnect();
+  }, [messages === null]);
 
-  // Debounced routing preview: shows who will answer and with what before sending.
-  useEffect(() => {
-    if (text.trim().length < 6) {
-      setPreview(null);
-      return;
-    }
-    const h = window.setTimeout(() => {
-      api.chatRoutePreview(department, projectId, text, model || null).then(setPreview).catch(() => setPreview(null));
-    }, 350);
-    return () => window.clearTimeout(h);
-  }, [text, department, projectId, model]);
-
-  const pending = messages.some((m) => m.status === "pending");
-
-  const send = async (t: string) => {
-    const body = t.trim();
-    if (!body || sending || pending) return;
-    setSending(true);
+  const send = async (text: string) => {
+    pinned.current = true;
+    const temp: ChatMessage = { id: `temp-${Date.now()}`, thread_id: "", role: "user", content: text, route: null, status: "done", model_ref: null, tokens_in: null, tokens_out: null, cost: null, usage_source: "unavailable", wall_ms: null, error: null, created_at: "" };
+    setMessages((m) => [...(m ?? []), temp]);
     try {
-      const r = await api.chatSend(department, projectId, body, model || null);
-      setMessages((m) => [...m, r.user, r.assistant]);
-      setText("");
-      setPreview(null);
+      const r = await api.chatSend(department, projectId, text, model || null);
+      setMessages((m) => [...(m ?? []).filter((x) => x.id !== temp.id && x.id !== r.user.id && x.id !== r.assistant.id), r.user, r.assistant]);
     } catch (e) {
-      showToast(String(e), true);
-    } finally {
-      setSending(false);
+      setMessages((m) => (m ?? []).filter((x) => x.id !== temp.id));
+      toast(String(e), true);
+      throw e;
     }
   };
 
-  const room = DEPT_MAP[department];
-
+  const cards = messages?.flatMap((m) => ((m.route as Route | null)?.jobs ?? []).flatMap((j) => (j.execution_id ? [j.execution_id] : []))) ?? [];
+  const nora = data.agents.find((a) => a.lead_of === department) ?? data.agents.find((a) => a.lead_of === "studio");
   return (
     <div className="chat">
-      <div className="chat-log" role="log" aria-live="polite">
-        {messages.length === 0 && (
-          <div className="chat-empty">
-            <div className="eyebrow">{room?.name} chat</div>
-            <p>
-              {greeting ? greeting : projectName
-                ? `Ask about ${projectName}. Answers use the project's real state, rules and history, and say when something is unknown.`
-                : `Ask anything about ${room?.name ?? "this room"}. Select a project above to give the chat its context.`}
-            </p>
-            <div className="chat-suggest">
-              {suggestions.map((s) => (
-                <button key={s} className="btn small" onClick={() => setText(s)}>
-                  {s}
-                </button>
-              ))}
+      <div className="chat-log" ref={log} role="log" aria-live="polite" onScroll={(e) => {
+        // Only the person moving up lets go of the end; the page growing does not.
+        const el = e.currentTarget, up = el.scrollTop < lastTop.current - 1;
+        lastTop.current = el.scrollTop;
+        if (el.scrollHeight - el.scrollTop - el.clientHeight < 60) pinned.current = true;
+        else if (up) pinned.current = false;
+      }}>
+        <div className="chat-flow">
+          {messages?.length === 0 && (
+            <div className="chat-start">
+              {nora && <Character id={nora.id} color={nora.color} mode="idle" size={5} bubble={false} />}
+              {welcome}
+              <div className="chat-suggest">{suggestions.map((s) => <button key={s} className="suggest" onClick={() => bar.current?.fill(s)}>{s}</button>)}</div>
             </div>
-          </div>
-        )}
-        {messages.map((m) => (
-          <MessageView key={m.id} m={m} progress={progress[m.id]} projectId={projectId} showToast={showToast} onReload={onReload} onOpenRoom={onOpenRoom} />
-        ))}
-        <div ref={endRef} />
+          )}
+          {messages?.map((m) => <Message key={m.id} m={m} progress={progress[m.id]} onChanged={load} onAgain={send} previous={messages} cards={cards} />)}
+        </div>
       </div>
-
       <div className="chat-composer">
-        {preview && !pending && <RoutePreview r={preview} />}
-        <div className="chat-input-row">
-          <textarea
-            value={text}
-            placeholder={projectName ? `Ask about ${projectName}…` : `Ask ${room?.name ?? "the room"}…`}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                send(text);
-              }
-            }}
-            rows={2}
-            aria-label="Message"
-          />
-          <button className="btn primary" disabled={!text.trim() || sending || pending} onClick={() => send(text)}>
-            <Icon name="send" size={14} /> Send
-          </button>
-        </div>
-        <div className="chat-meta">
-          <label className="chat-model">
-            Model
-            <select value={model} onChange={(e) => setModel(e.target.value)} aria-label="Model">
-              <option value="">Auto: best benchmarked local model</option>
-              {models?.eligible.map((m) => (
-                <option key={m.model} value={m.model}>
-                  {m.model} ({m.locality === "local" ? "local" : "remote: context leaves this machine"}{m.mean_score != null ? `, score ${m.mean_score.toFixed(0)}` : ""})
-                </option>
-              ))}
-              {models?.work_only && models.work_only.length > 0 && (
-                <optgroup label="For recorded work only (context leaves this machine)">
-                  {models.work_only.map((m) => (
-                    <option key={m.model} value={m.model}>
-                      {m.label}{m.billed ? " (uses your account)" : " (remote, free)"}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
-          </label>
-          <span className="chat-hint">
-            {models && models.eligible.length === 0
-              ? "No eligible model yet: run discovery and a benchmark in AI Lab."
-              : "Auto stays on local models, free only, for chat answers. A clear work request (\"continue with Cuentacolores\") starts a recorded task in this room; its model is chosen separately and shown in the plan."}
-          </span>
-        </div>
+        <AskBar handle={bar} placeholder={placeholder} onSend={send} autoFocus={autoFocus} tools={<ModelPicker value={model} onChange={setModel} />} hint="Enter to send. Ask for several things at once if you like." />
       </div>
     </div>
   );
 }
 
-function RoutePreview({ r }: { r: ChatRoute }) {
-  const to = DEPT_MAP[r.owner_department]?.name ?? r.owner_department;
-  const first = r.models_considered[0];
+function ModelPicker({ value, onChange }: { value: string; onChange: (m: string) => void }) {
+  const [models, setModels] = useState<ChatModels | null>(null);
+  const load = () => api.chatModels().then(setModels).catch(() => {});
   return (
-    <div className="route-preview" aria-label="Routing preview">
-      <span className="eyebrow">Will route to</span>
-      <b>{to}</b>
-      {r.handoff && <span className="tag warn">hand-off</span>}
-      <span>{r.agent ? `${r.agent.name} (${r.agent.role})` : "no specialist registered"}</span>
-      <span>{INTENT_LABEL[r.intent]}</span>
-      <span>{first ? first.model : "no eligible model"}</span>
-      <span>{r.context_used.length} context blocks</span>
-    </div>
+    <select className="model-pick" value={value} onFocus={load} onPointerDown={load} onChange={(e) => onChange(e.target.value)} aria-label="Model" title="Auto picks for each task. It stays on this Mac unless the task needs more.">
+      <option value="">Auto</option>
+      {models?.eligible.map((m) => <option key={m.model} value={m.model}>{m.model}{m.locality === "local" ? "" : " (remote)"}</option>)}
+      {!!models?.work_only?.length && <optgroup label="For work, remote">{models.work_only.map((m) => <option key={m.model} value={m.model}>{m.label}{m.billed ? " (your account)" : ""}</option>)}</optgroup>}
+    </select>
   );
 }
 
-function firstLine(s: string): string {
-  const m = s.match(/next executable step[^\n]*\n+([^\n]+)/i);
-  const line = (m ? m[1] : s.split("\n").find((l) => l.trim() && !l.startsWith("#")) ?? "").replace(/^[-*\d.\s]+/, "").replace(/\*\*/g, "");
-  return line.slice(0, 120);
-}
+interface Done { kind: string; label: string; undo: unknown; undone?: boolean }
+interface Job { title: string; agent: string; execution_id?: string; needs?: Needs | null; allow?: boolean; order?: { playbook?: string } }
+type Route = ChatRoute & { actions?: Done[]; jobs?: Job[]; allow?: boolean; conductor?: boolean };
 
-function MessageView({ m, progress, projectId, showToast, onReload, onOpenRoom }: { m: ChatMessage; progress?: string; projectId: string | null; showToast: (msg: string, error?: boolean) => void; onReload: () => Promise<void>; onOpenRoom?: (room: string, projectId: string | null) => void }) {
+const KIND_ICON: Record<string, string> = { task: "check", project: "projects", client: "user", event: "calendar", idea: "ideas", memory: "inbox", mode: "control" };
+
+function Message({ m, progress, onChanged, onAgain, previous, cards }: { m: ChatMessage; progress?: string; onChanged: () => Promise<void>; onAgain: (t: string) => Promise<void>; previous: ChatMessage[]; cards: string[] }) {
+  const { data, toast, reload, reloadExecs, go } = useStudio();
   const [open, setOpen] = useState(false);
-  const [taskTitle, setTaskTitle] = useState<string | null>(null);
-  const [made, setMade] = useState<string | null>(null);
+  if (m.role === "user") return <div className="msg user"><div className="msg-body">{m.content}</div></div>;
 
-  if (m.role === "user") {
-    return (
-      <div className="msg user">
-        <div className="msg-who">You</div>
-        <div className="msg-body">{m.content}</div>
-      </div>
-    );
-  }
-  const r = m.route;
-  const who = r?.coordinator && r.handoff && r.agent ? `${r.coordinator.name} brings in ${r.agent.name} · ${r.agent.role}` : r?.agent ? `${r.agent.name} · ${r.agent.role}` : "Studio";
-  const to = r ? DEPT_MAP[r.owner_department]?.name : "";
+  const r = m.route as Route | null;
+  const agent = r?.conductor ? data.agents.find((a) => a.lead_of === "studio") : data.agents.find((a) => a.id === r?.agent?.id);
+  const undo = async (i: number) => {
+    try { await api.conductorUndo(m.id, i); await onChanged(); await reload(); } catch (e) { toast(String(e), true); }
+  };
+  const start = async (i: number, model: string | null) => {
+    try {
+      const v = await api.conductorStart(m.id, i, model);
+      reloadExecs();
+      await onChanged();
+      if (v?.needs_model_approval) toast("One more choice below.");
+    } catch (e) { toast(String(e), true); }
+  };
+  const asked = () => { const i = previous.findIndex((x) => x.id === m.id); return previous.slice(0, i).reverse().find((x) => x.role === "user")?.content ?? ""; };
 
   return (
     <div className={`msg assistant ${m.status}`}>
-      <div className="msg-who">
-        {who}
-        {to && <span className="msg-dept">{to}</span>}
-        {m.model_ref && <span className="msg-model">{m.model_ref}</span>}
+      <Character id={agent?.id ?? "agent-nora"} color={agent?.color ?? "#2350e8"} mode={m.status === "pending" ? "thinking" : "idle"} size={2} />
+      <div className="msg-main">
+        <div className="msg-who">{agent?.name ?? "Studio"}{r?.handoff && !r.conductor && DEPT_MAP[r.owner_department] && <span>{DEPT_MAP[r.owner_department].name}</span>}</div>
+        {m.status === "pending" ? <div className="msg-wait">{friendly(progress)}</div> : <Markdown text={m.content} />}
+
+        {!!r?.actions?.length && (
+          <ul className="did">
+            {r.actions.map((a, i) => (
+              <li key={i} data-undone={a.undone ? "" : undefined}>
+                <Icon name={KIND_ICON[a.kind] ?? "check"} size={15} /><span>{a.label}</span>
+                {a.undone ? <em>undone</em> : a.undo != null && <button onClick={() => undo(i)}>Undo</button>}
+              </li>
+            ))}
+          </ul>
+        )}
+        {r?.jobs?.map((j, i) =>
+          j.execution_id ? <JobCard key={j.execution_id} id={j.execution_id} others={cards} />
+            : j.needs ? <ModelChoice key={i} needs={j.needs} onPick={(model) => start(i, model)} />
+              : j.allow ? <AllowExecutors key={i} only={j.order?.playbook === "code.change" ? "exec:claude-code" : undefined} onAllowed={j.order?.playbook === "code.change" ? () => void start(i, null) : undefined} again={() => void start(i, null)} againLabel="Start now" /> : null
+        )}
+        {r?.allow && m.status === "failed" && <AllowExecutors again={() => void onAgain(asked())} againLabel="Ask again" />}
+
+        {m.status === "done" && r && !r.conductor && !r.jobs && (
+          <div className="msg-foot">
+            <button onClick={() => navigator.clipboard.writeText(m.content).then(() => toast("Copied"), () => {})}>Copy</button>
+            {r.current_department === "studio" && r.handoff && DEPT_MAP[r.owner_department] && <button onClick={() => go(r.owner_department, r.project_id)}>Open {DEPT_MAP[r.owner_department].name}</button>}
+            <button onClick={() => setOpen(!open)} aria-expanded={open}>{open ? "Hide details" : "Details"}</button>
+          </div>
+        )}
+        {open && r && <RouteDetail r={r} m={m} />}
       </div>
-      {m.status === "pending" ? (
-        <div className="msg-body working">
-          <span className="pixel-dots" aria-hidden="true">
-            <i />
-            <i />
-            <i />
-          </span>
-          {progress || "working"}
-        </div>
-      ) : (
-        <div className="msg-body">
-          {m.status === "failed" && <div className="msg-fail">Not answered</div>}
-          <Markdown text={m.content} />
-        </div>
-      )}
-      {m.status !== "pending" && r && (
-        <div className="msg-foot">
-          <button className="btn ghost small" onClick={() => setOpen(!open)} aria-expanded={open}>
-            {open ? "Hide routing" : "How this was routed"}
-          </button>
-          <span className="msg-usage">
-            {m.usage_source === "measured"
-              ? `${m.tokens_in ?? "?"} in / ${m.tokens_out ?? "?"} out tokens (measured)${m.cost != null ? `, cost ${m.cost}` : ""}`
-              : "usage unavailable"}
-            {m.wall_ms != null ? ` · ${(m.wall_ms / 1000).toFixed(1)} s` : ""}
-          </span>
-          {m.status === "done" && taskTitle === null && !made && (
-            <button className="btn small" disabled={!projectId} title={projectId ? "" : "Select a project first"} onClick={() => setTaskTitle(firstLine(m.content))}>
-              <Icon name="plus" size={12} /> Create task
-            </button>
-          )}
-          {made && <span className="tag ok">task created</span>}
-          {r.current_department === "studio" && r.handoff && onOpenRoom && DEPT_MAP[r.owner_department] && (
-            <button className="btn small" onClick={() => onOpenRoom(r.owner_department, r.project_id)}>
-              Open {DEPT_MAP[r.owner_department].name}
-            </button>
-          )}
-        </div>
-      )}
-      {taskTitle !== null && (
-        <div className="msg-task">
-          <input value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} aria-label="Task title" />
-          <button
-            className="btn primary small"
-            onClick={async () => {
-              try {
-                await api.chatMakeTask(m.id, taskTitle);
-                setMade(taskTitle);
-                setTaskTitle(null);
-                await onReload();
-                showToast("Task added to the backlog. Nothing was run.");
-              } catch (e) {
-                showToast(String(e), true);
-              }
-            }}
-          >
-            Add to backlog
-          </button>
-          <button className="btn small" onClick={() => setTaskTitle(null)}>
-            Cancel
-          </button>
-        </div>
-      )}
-      {open && r && <RouteDetail r={r} m={m} />}
     </div>
   );
 }
 
+function friendly(p?: string): string {
+  if (!p || p === "preparing context") return "Looking at what we know…";
+  return p.includes("asking") ? "Thinking…" : "Writing…";
+}
+
 function RouteDetail({ r, m }: { r: ChatRoute; m: ChatMessage }) {
-  const room = (id: string) => DEPT_MAP[id]?.name ?? id;
-  const modelInfo = useMemo(() => r.model, [r.model]);
   return (
     <div className="route-detail">
-      <dl>
-        <dt>Intent</dt>
-        <dd>{INTENT_LABEL[r.intent]}, {r.executable ? "executable" : "not executable from chat"}</dd>
-        <dt>Room</dt>
-        <dd>
-          asked in {room(r.current_department)}, owned by {room(r.owner_department)}
-          {r.handoff ? ` (matched: ${r.matched_keywords.join(", ")})` : ""}
-        </dd>
-        <dt>Agent</dt>
-        <dd>{r.agent ? `${r.agent.name}, ${r.agent.role} (${r.agent.kind})` : "none registered for this room"}</dd>
-        <dt>Skills</dt>
-        <dd>{r.skills.length ? "" : "none invoked (no skills registry yet)"}</dd>
-        <dt>Model</dt>
-        <dd>
-          {m.model_ref ?? "none answered"}
-          {modelInfo?.attempts.map((a) => (
-            <div key={a.model} className="route-bad">tried {a.model}: {a.error}</div>
-          ))}
-          {modelInfo?.skipped.map((s) => (
-            <div key={s.model} className="route-bad">skipped {s.model}: {s.reason}</div>
-          ))}
-        </dd>
-        <dt>Context</dt>
-        <dd>
-          {r.context_used.map((c, i) => (
-            <div key={i}>
-              <span className="tag">{c.kind}</span> {c.title} <span className="muted">{c.chars} chars</span>
-            </div>
-          ))}
-        </dd>
-        <dt>Tools</dt>
-        <dd>
-          {r.tools.length === 0 ? "none" : `${r.tools.length} known in the project (listed, not run by chat): ${r.tools.slice(0, 12).map((t) => t.name).join(", ")}`}
-        </dd>
-      </dl>
-      {r.notes.map((n, i) => (
-        <p key={i} className="route-note">{n}</p>
-      ))}
+      <p>
+        {m.model_ref ? `Answered by ${m.model_ref}` : "No model answered"}
+        {m.wall_ms != null ? ` in ${(m.wall_ms / 1000).toFixed(1)} s` : ""}
+        {m.usage_source === "measured" ? `, ${m.tokens_in ?? "?"} tokens in and ${m.tokens_out ?? "?"} out (measured)` : ""}.
+      </p>
+      {r.model?.attempts.map((a) => <p key={a.model} className="route-bad">Tried {a.model}: {a.error}</p>)}
+      {r.model?.skipped.map((s) => <p key={s.model} className="route-bad">Skipped {s.model}: {s.reason}</p>)}
+      <p>It used: {r.context_used.map((c) => c.title).join(", ") || "nothing"}.</p>
+      {r.notes.map((n) => <p key={n}>{n}</p>)}
     </div>
   );
 }

@@ -3,6 +3,8 @@ mod agents;
 mod chat;
 mod quality;
 mod exec;
+mod conductor;
+mod delegate;
 mod memory;
 mod campaign;
 mod video_tools;
@@ -37,6 +39,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_notification::init())
         .manage(Db(std::sync::Mutex::new(conn)))
         .manage(lab::LabState::default())
         .manage(office::OfficeState::default())
@@ -125,6 +128,11 @@ pub fn run() {
             exec::exec_start,
             exec::exec_list,
             exec::exec_review,
+            exec::exec_cancel,
+            exec::exec_retry,
+            exec::exec_revise,
+            conductor::conductor_undo,
+            conductor::conductor_start,
             exec::exec_screenshot,
             capabilities::capabilities_list,
             capabilities::capability_test,

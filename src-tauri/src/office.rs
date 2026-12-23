@@ -46,7 +46,7 @@ fn exec_def_by_ref(model: &str) -> Option<&'static ExecDef> {
     EXECUTORS.iter().find(|e| model.starts_with(&format!("{}/", e.model_ref.split('/').next().unwrap_or(""))))
 }
 
-fn allowed(conn: &Connection, id: &str) -> bool {
+pub fn allowed(conn: &Connection, id: &str) -> bool {
     db::get_setting(conn, &format!("executor_allowed:{id}")).as_deref() == Some("1")
 }
 
@@ -517,6 +517,11 @@ fn candidates(conn: &Connection) -> Vec<(String, String, bool)> {
     v
 }
 
+/// Accounts a person has said yes to and that answered their check, in policy order.
+pub fn allowed_accounts(conn: &Connection) -> Vec<String> {
+    candidates(conn).into_iter().filter(|c| c.2).map(|c| c.0).collect()
+}
+
 /// Auto routing across executors. Returns None to let the benchmark-based router decide.
 pub fn executor_choice(conn: &Connection, p: &Profile) -> Option<Choice> {
     let m = mode(conn);
@@ -559,10 +564,12 @@ fn pick(conn: &Connection, p: &Profile, billed_only: bool) -> Option<Choice> {
     );
     if p.sensitive {
         // Client material would leave this machine: the person decides for this run.
+        let local = crate::chat::model_candidates(conn).into_iter().find(|c| c.locality == "local");
         return Some(Choice {
             model: None,
-            approval: Some(json!({"model": model, "locality": "remote", "benchmark": null, "free": !billed, "local_model": null, "local_benchmark": null,
-                "why": format!("{why} This is client material and {label} is remote: it would receive the context below.")})),
+            approval: Some(json!({"model": model, "locality": "remote", "benchmark": null, "free": !billed,
+                "local_model": local.as_ref().map(|l| l.model_ref.clone()), "local_benchmark": local.and_then(|l| l.mean_score),
+                "why": format!("This is client material. {label} is remote{}: it would read what we know about this project.", if billed { " and uses your account" } else { " and free" })})),
             warnings: vec![],
             considered: vec![],
             reason: "A stronger executor is available and needs your approval for client material.".into(),

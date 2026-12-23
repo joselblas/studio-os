@@ -60,9 +60,17 @@ pub fn dept(id: &str) -> Option<&'static Dept> {
     DEPTS.iter().find(|d| d.id == id)
 }
 
+/// Short keywords must be whole words: "ui" is not in "guion", nor "app" in "happy".
+fn mentions(lower: &str, k: &str) -> bool {
+    if k.chars().count() > 4 {
+        return lower.contains(k);
+    }
+    lower.split(|c: char| !c.is_alphanumeric()).any(|w| w == k || (w.len() <= k.len() + 2 && w.trim_end_matches('s') == k))
+}
+
 fn hits(text: &str, d: &Dept) -> usize {
     let l = text.to_lowercase();
-    d.keywords.iter().filter(|k| l.contains(*k)).count()
+    d.keywords.iter().filter(|k| mentions(&l, k)).count()
 }
 
 /// Returns (owner department, handed_off, matched keywords of the owner).
@@ -73,7 +81,7 @@ pub fn owner_department(text: &str, current: &str) -> (String, bool, Vec<String>
         if let Some((d, h)) = best {
             if h >= 1 {
                 let l = text.to_lowercase();
-                return (d.id.to_string(), true, d.keywords.iter().filter(|k| l.contains(*k)).map(|k| k.to_string()).collect());
+                return (d.id.to_string(), true, d.keywords.iter().filter(|k| mentions(&l, k)).map(|k| k.to_string()).collect());
             }
         }
         return ("studio".into(), false, vec![]);
@@ -89,7 +97,7 @@ pub fn owner_department(text: &str, current: &str) -> (String, bool, Vec<String>
     }
     let handoff = best.0 != current;
     let l = text.to_lowercase();
-    let matched = dept(&best.0).map(|d| d.keywords.iter().filter(|k| l.contains(*k)).map(|k| k.to_string()).collect()).unwrap_or_default();
+    let matched = dept(&best.0).map(|d| d.keywords.iter().filter(|k| mentions(&l, k)).map(|k| k.to_string()).collect()).unwrap_or_default();
     (best.0, handoff, matched)
 }
 
@@ -430,7 +438,6 @@ pub fn build_route(conn: &Connection, current: &str, project_id: Option<&str>, t
         Some(s) => notes.push(format!("Skill applied: {} from {} (guidance text given to the model; level {}). Nothing is executed.", s["name"].as_str().unwrap_or(""), s["source"].as_str().unwrap_or(""), s["level"].as_str().unwrap_or(""))),
         None => notes.push("No registered skill matched this request. Agents are role personas, not autonomous processes.".into()),
     }
-    notes.push("Chat proposes and explains. It does not execute work, run project tools, or write to any repository.".into());
     json!({
         "intent": intent,
         "current_department": current,
@@ -488,7 +495,7 @@ RULES\n\
 - Use only the CONTEXT below. If something is not in the context, say it is unknown. Never invent files, agents, tools, skills, results or numbers.\n\
 - For questions about what is current, rely on the queue items marked doing, the recent commits and task states first. Documents may be weeks old: give the date of any document you cite and do not present old plans as current.\n\
 - Keep these statuses distinct and label them when you state project facts: Implemented, Tested, Approved, Proposed, In progress, Unknown. Statuses in the project's own queue are claims, not verified results.\n\
-- You cannot run commands, edit files or call tools. You can recommend a concrete next step that a human can turn into a task.\n\
+- In this answer you cannot run commands, edit files or call tools. The owner can ask the studio to do things in plain words (create a task, write something, change code); when it helps, end with the one sentence they could type.\n\
 - The project repository is read-only for Studio OS. Never suggest committing or pushing on the user's behalf.\n\
 - No em dashes, no emojis.\n\
 - {shape}\n\n\
@@ -518,7 +525,7 @@ fn ensure_thread(conn: &Connection, department: &str, project_id: Option<&str>) 
     Ok(id)
 }
 
-fn message_json(conn: &Connection, id: &str) -> Option<Value> {
+pub(crate) fn message_json(conn: &Connection, id: &str) -> Option<Value> {
     conn.query_row(
         "SELECT id, thread_id, role, content, route, status, model_ref, tokens_in, tokens_out, cost, usage_source, wall_ms, error, created_at FROM chat_messages WHERE id = ?1",
         params![id],
@@ -618,6 +625,17 @@ pub fn chat_send(app: tauri::AppHandle, db: State<Db>, department: String, proje
     let model_override = if work_model.is_some() { None } else { model_override };
     let thread_id = ensure_thread(&conn, &department, project_id.as_deref())?;
     let route = build_route(&conn, &department, project_id.as_deref(), &text, model_override.as_deref());
+    // The conductor does what the message asks. A campaign keeps the words that are about it.
+    let mut plan = crate::conductor::plan(&conn, &thread_id, &text);
+    if let Some(a) = &plan {
+        let about_campaign = { let t = text.to_lowercase(); t.contains("campaña") || t.contains("campaign") };
+        let is_status = matches!(a[0], ai_core_routing::Action::Status) && !about_campaign;
+        let only_work = a.iter().all(|x| matches!(x, ai_core_routing::Action::Delegate { .. } | ai_core_routing::Action::Status | ai_core_routing::Action::Stop)) && !is_status;
+        if !only_work {
+            drop(conn);
+            return crate::conductor::perform(&app, &thread_id, &department, project_id.as_deref(), &text, plan.take().unwrap_or_default(), work_model);
+        }
+    }
     // Reception understands campaigns: create (without duplicates), pause, resume, what is pending, revise one piece.
     if let Some(r) = crate::campaign::handle_chat(&conn, route["project_id"].as_str(), &text) {
         let (uid_msg, aid) = (uid(), uid());
@@ -642,7 +660,11 @@ pub fn chat_send(app: tauri::AppHandle, db: State<Db>, department: String, proje
         let _ = app.emit("campaign://update", json!({}));
         return Ok(out);
     }
-    // A clear work request starts a real execution instead of a chat answer.
+    if let Some(actions) = plan {
+        drop(conn);
+        return crate::conductor::perform(&app, &thread_id, &department, project_id.as_deref(), &text, actions, work_model);
+    }
+    // "Continue with <project>" starts the project's own playbook.
     if let Some((pb, pid, request)) = crate::exec::work_intent(&conn, &route, &text) {
         let (uid_msg, aid) = (uid(), uid());
         let t = now();
@@ -652,12 +674,12 @@ pub fn chat_send(app: tauri::AppHandle, db: State<Db>, department: String, proje
         let owner_dept = route["owner_department"].as_str().unwrap_or("").to_string();
         let lead = db.0.lock().ok().and_then(|c| c.query_row("SELECT name FROM agents WHERE lead_of = ?1", [owner_dept], |r| r.get::<_, String>(0)).ok()).unwrap_or_else(|| "The room lead".into());
         let (status, content, work) = match &started {
-            Ok(v) if v.get("needs_model_approval").is_some() => ("done", format!("{lead} can do this ({}), but it needs a decision first: {} Open the Work tab of this room to choose. Nothing has started.", crate::exec::playbook_title(pb), v["needs_model_approval"]["why"].as_str().unwrap_or("a stronger model needs your approval.")), json!({"playbook": pb, "state": "needs_approval"})),
-            Ok(v) => ("done", format!("{lead} started: {}. {} Every step is recorded and the result will wait for your review in this room's Work tab. Nothing is sent, published or committed.", crate::exec::playbook_title(pb), v["plan"]["model_reason"].as_str().map(|r| format!("Model: {r}")).unwrap_or_default()), json!({"playbook": pb, "execution_id": v["id"], "state": "started"})),
-            Err(e) => ("failed", format!("I could not start {}: {e}", crate::exec::playbook_title(pb)), json!({"playbook": pb, "state": "not_started"})),
+            Ok(v) if v.get("needs_model_approval").is_some() => ("done", format!("{lead} can do this ({}), but first choose which model to use.", crate::exec::playbook_title(pb)), json!({"title": crate::exec::playbook_title(pb), "agent": lead, "needs": v["needs_model_approval"], "order": {"playbook": pb, "project_id": pid, "request": text}})),
+            Ok(v) => ("done", format!("{lead} started: {}.{} You can keep asking for things meanwhile.", crate::exec::playbook_title(pb), ""), json!({"title": crate::exec::playbook_title(pb), "agent": lead, "execution_id": v["id"]})),
+            Err(e) => ("failed", format!("I could not start {}: {e}", crate::exec::playbook_title(pb)), Value::Null),
         };
         let mut route2 = route.clone();
-        route2["work"] = work;
+        route2["jobs"] = if work.is_null() { json!([]) } else { json!([work]) };
         let conn = db.0.lock().map_err(|e| e.to_string())?;
         conn.execute("INSERT INTO chat_messages (id, thread_id, role, content, route, status, created_at) VALUES (?1,?2,'assistant',?3,?4,?5,?6)", params![aid, thread_id, content, route2.to_string(), status, now()]).map_err(|e| e.to_string())?;
         let _ = conn.execute("UPDATE chat_threads SET updated_at = ?2 WHERE id = ?1", params![thread_id, now()]);
@@ -681,7 +703,7 @@ pub fn chat_send(app: tauri::AppHandle, db: State<Db>, department: String, proje
     Ok(out)
 }
 
-fn emit(app: &tauri::AppHandle, thread_id: &str, message_id: &str, status: &str, progress: &str) {
+pub(crate) fn emit(app: &tauri::AppHandle, thread_id: &str, message_id: &str, status: &str, progress: &str) {
     // The department lets the studio stage show which room is answering.
     let department: Option<String> = app.state::<Db>().0.lock().ok().and_then(|c| {
         c.query_row("SELECT department FROM chat_threads WHERE id = ?1", [thread_id], |r| r.get(0)).ok()
@@ -743,7 +765,17 @@ fn run_chat(app: tauri::AppHandle, thread_id: String, aid: String, department: S
         }
     }
 
+    // A person's pick stands alone. Otherwise: local first, then an account they have allowed.
     let candidates: Vec<String> = route["models_considered"].as_array().map(|a| a.iter().filter_map(|m| m["model"].as_str().map(String::from)).collect()).unwrap_or_default();
+    let candidates = if model_override.is_some() {
+        candidates
+    } else {
+        let db = app.state::<Db>();
+        let Ok(conn) = db.0.lock() else { return };
+        let sensitive = route["owner_department"] == "clients" || route["project_id"].as_str().map(|p| crate::exec::is_client_project(&conn, p)).unwrap_or(false);
+        let mode = ai_core_routing::Mode::parse(&crate::office::mode(&conn));
+        ai_core_routing::chat_order(candidates, crate::office::allowed_accounts(&conn), &ai_core_routing::ChatPolicy { mode, sensitive })
+    };
     let mut skipped: Vec<Value> = vec![];
     let mut attempts: Vec<Value> = vec![];
     let prompt = build_prompt(&route, &pack_text, &history, &text);
@@ -759,12 +791,17 @@ fn run_chat(app: tauri::AppHandle, thread_id: String, aid: String, department: S
         }
         tried += 1;
         emit(&app, &thread_id, &aid, "pending", &format!("asking {m}"));
-        let dir = std::env::temp_dir().join(format!("studio_os_chat_{}", uid()));
-        let _ = std::fs::create_dir_all(&dir);
-        let ctl = Arc::new(lab::RunCtl::default());
-        let (a2, t2, id2, m2) = (app.clone(), thread_id.clone(), aid.clone(), m.clone());
-        let tr = lab::exec_opencode_with(&m, &rayito, &prompt, &dir, 240, ctl, &move |_, s| emit(&a2, &t2, &id2, "pending", &format!("{m2}: {s}")), Some(perm.clone()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let tr = if ["claude-code/", "codex/", "vibe/"].iter().any(|p| m.starts_with(p)) {
+            crate::office::run_cli(&app, &m, &prompt, 240)
+        } else {
+            let dir = std::env::temp_dir().join(format!("studio_os_chat_{}", uid()));
+            let _ = std::fs::create_dir_all(&dir);
+            let ctl = Arc::new(lab::RunCtl::default());
+            let (a2, t2, id2, m2) = (app.clone(), thread_id.clone(), aid.clone(), m.clone());
+            let tr = lab::exec_opencode_with(&m, &rayito, &prompt, &dir, 240, ctl, &move |_, s| emit(&a2, &t2, &id2, "pending", &format!("{m2}: {s}")), Some(perm.clone()));
+            let _ = std::fs::remove_dir_all(&dir);
+            tr
+        };
         if tr.error.is_none() && !tr.final_text.trim().is_empty() {
             route["model"] = json!({"ref": m, "attempts": attempts, "skipped": skipped});
             let (text_out, style_notes) = crate::quality::clean(tr.final_text.trim());
@@ -782,8 +819,13 @@ fn run_chat(app: tauri::AppHandle, thread_id: String, aid: String, department: S
         parts.extend(attempts.iter().map(|a| format!("{}: {}", a["model"].as_str().unwrap_or(""), a["error"].as_str().unwrap_or(""))));
         format!("No model answered. {}", parts.join(" | "))
     };
-    let content = format!("I could not get an answer from a language model, so I am not answering from guesswork.\n\n{why}\n\nThe routing and context above show what would have been sent. Nothing was run and nothing was spent.");
-    finish(&app, &thread_id, &aid, "failed", &content, &route, None, (None, None, None), started.elapsed().as_millis() as i64, Some(&why));
+    let content = if ai_core_routing::language(&text) == ai_core_routing::Lang::Es {
+        "Ahora mismo no me contesta ningún modelo, y no voy a inventarme la respuesta. Enciende Ollama en Rayito o permite uno de tus ejecutores y te lo contesto."
+    } else {
+        "No model is answering right now, and I will not make an answer up. Start Ollama on Rayito or allow one of your executors and I will answer."
+    };
+    route["allow"] = json!(true);
+    finish(&app, &thread_id, &aid, "failed", content, &route, None, (None, None, None), started.elapsed().as_millis() as i64, Some(&why));
 }
 
 /// Turns a chat answer into a backlog task. The human decides; nothing runs.
@@ -835,6 +877,8 @@ mod tests {
         let (o, h, _) = owner_department("is the build ok for the game rig", "game");
         assert_eq!(o, "game");
         assert!(!h);
+        assert_eq!(owner_department("escribe un guion corto", "studio").0, "video", "ui is not in guion");
+        assert_eq!(owner_department("write two posts", "studio").0, "media");
     }
 
     #[test]

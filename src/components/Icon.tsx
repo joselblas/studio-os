@@ -34,6 +34,8 @@ const PATHS: Record<string, string> = {
   x: "M6 6l12 12M18 6 6 18",
   trash: "M5 7h14M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2m-9 0 1 13h8l1-13",
   edit: "M4 20h4L20 8l-4-4L4 16v4Zm11-13 3 3",
+  camera: "M4 8h3l1.5-2.5h7L17 8h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Zm8 2.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z",
+  code: "M8.5 7 3.5 12l5 5M15.5 7l5 5-5 5",
   send: "M4 12 20 4l-4 8 4 8-16-8Z",
   clock: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Zm0 3v5l3.5 2",
   workspace:

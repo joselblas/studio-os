@@ -16,6 +16,8 @@ import {
 export interface StudioSceneOptions {
   onDepartmentClick: (deptId: string) => void;
   onAgentClick: (agentId: string) => void;
+  /** Start with the whole floor in view: the canvas is a panel, not the screen. */
+  overview?: boolean;
   agents: { id: string; name: string; color: string; department: string; lead_of?: string | null }[];
   activeDepartments: string[];
 }
@@ -28,6 +30,8 @@ export interface StudioSceneHandle {
   setAgentLabel: (agentId: string, text: string | null) => void;
   setSelectedDepartment: (deptId: string | null) => void;
   setActiveDepartments: (ids: string[]) => void;
+  /** Glides to a room (null: the whole floor). Used by the small live view. */
+  follow: (deptId: string | null) => void;
 }
 
 interface RoomState {
@@ -410,9 +414,38 @@ export function createStudioScene(
   let activeSet = new Set(opts.activeDepartments);
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
+  // The small live view glides between rooms; the full stage is moved by hand.
+  const WHOLE = { x: 0, z: 5 };
+  let goal: { x: number; z: number; zoom: number } | null = null;
+  const fit = () => Math.min(0.72, (0.56 * container.clientWidth) / Math.max(1, container.clientHeight));
+  let touched = 0;
+  controls.addEventListener("start", () => { goal = null; touched = performance.now(); });
+  controls.addEventListener("change", () => { touched = Math.max(touched, performance.now() - 400); });
+  if (opts.overview) {
+    // In a small panel the people matter more than the furniture.
+    renderer.toneMappingExposure = 1.7;
+    for (const a of agentStates) {
+      a.rig.group.scale.setScalar(1.5);
+      // The room says who leads it when you open it; here only what someone is doing is written.
+      a.rig.group.children.forEach((c) => { if ((c as THREE.Sprite).isSprite) c.visible = false; });
+    }
+    for (const r of rooms) r.label.scale.multiplyScalar(1.55);
+    controls.minZoom = 0.3;
+    camera.position.x += WHOLE.x - controls.target.x;
+    camera.position.z += WHOLE.z - controls.target.z;
+    controls.target.set(WHOLE.x, 0, WHOLE.z);
+    goal = { ...WHOLE, zoom: fit() };
+    camera.zoom = goal.zoom;
+    camera.updateProjectionMatrix();
+  }
+
   function animate() {
     raf = requestAnimationFrame(animate);
     const now = performance.now();
+    // This stage stays open all day beside local models: draw as often as something needs it.
+    const lively = agentStates.some((a) => a.rig.working || !["idle", "sleeping"].includes(a.rig.mode));
+    const gap = document.hidden ? 1000 : now - touched < 1500 || hoveredDept ? 15 : lively ? 32 : 110;
+    if (now - lastTime < gap) return;
     const dt = Math.min(0.1, (now - lastTime) / 1000);
     lastTime = now;
     // Reduced motion: the clock stops, so working agents keep a static halo but nothing loops.
@@ -513,8 +546,10 @@ export function createStudioScene(
         (p.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.85 - cycle * 0.3);
       }
 
+      // What someone is doing matters more than the name of the room, and they would overlap.
+      room.label.visible = !agentStates.some((a) => a.deptId === room.deptId && a.bubble?.visible);
       // label gentle bob
-      room.label.position.y = 3.6 + Math.sin(t * 1.2 + room.group.position.x) * 0.06;
+      room.label.position.y = (opts.overview ? 5 : 3.6) + Math.sin(t * 1.2 + room.group.position.x) * 0.06;
     }
 
     // floating cubes in game lab + blinking LEDs in app factory
@@ -531,6 +566,16 @@ export function createStudioScene(
       }
     });
 
+    if (goal) {
+      const k = Math.min(1, dt * 3);
+      const mx = (goal.x - controls.target.x) * k, mz = (goal.z - controls.target.z) * k;
+      controls.target.x += mx;
+      controls.target.z += mz;
+      camera.position.x += mx;
+      camera.position.z += mz;
+      camera.zoom += (goal.zoom - camera.zoom) * k;
+      camera.updateProjectionMatrix();
+    }
     controls.update();
     renderer.render(scene, camera);
   }
@@ -549,6 +594,10 @@ export function createStudioScene(
       if (renderer.domElement.parentElement === container) {
         container.removeChild(renderer.domElement);
       }
+    },
+    follow(deptId) {
+      const d = deptId ? STAGE_ROOMS.find((r) => r.id === deptId) : null;
+      goal = d ? { x: d.x - 0.9, z: d.z - 0.9, zoom: Math.min(2.3, fit() * 3.8) } : { ...WHOLE, zoom: fit() };
     },
     focusDepartment(deptId) {
       if (!deptId) {
@@ -572,7 +621,8 @@ export function createStudioScene(
       }
       if (!st.bubble) {
         st.bubble = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: false, toneMapped: false, fog: false }));
-        st.bubble.scale.set(2.4, 0.6, 1);
+        if (opts.overview) st.bubble.scale.set(3.4, 0.85, 1);
+        else st.bubble.scale.set(2.4, 0.6, 1);
         st.bubble.position.set(0, 2.1, 0);
         st.bubble.renderOrder = 12;
         st.rig.group.add(st.bubble);

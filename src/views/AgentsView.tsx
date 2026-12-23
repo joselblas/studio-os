@@ -1,20 +1,18 @@
 import { useState } from "react";
-import { api } from "../api";
+import { useStudio } from "../studio-context";
 import { DEPT_MAP } from "../studio/departments";
 import type { AgentRun, Bootstrap } from "../types";
-import { Icon } from "../components/Icon";
 
 interface Props {
   data: Bootstrap;
   activeRuns: AgentRun[];
   workingAgentIds: Set<string>;
-  onReload: () => Promise<void>;
-  showToast: (msg: string, error?: boolean) => void;
 }
 
 const AUTONOMY_LABEL = ["L0 · Suggestions only", "L1 · Assisted, with approval", "L2 · Bounded autonomy", "L3 · Coordinated production"];
 
-export function AgentsView({ data, activeRuns, workingAgentIds, onReload, showToast }: Props) {
+export function AgentsView({ data, activeRuns, workingAgentIds }: Props) {
+  const { ask } = useStudio();
   const [expanded, setExpanded] = useState<string | null>(null);
 
   const runsFor = (agentId: string) =>
@@ -26,8 +24,7 @@ export function AgentsView({ data, activeRuns, workingAgentIds, onReload, showTo
         <div>
           <div className="view-title">Agents</div>
           <div className="view-subtitle">
-            {data.agents.length} agents · {workingAgentIds.size} working ·{" "}
-            {data.settings.provider_mode === "live" ? "live provider configured" : "simulation mode"}
+            {data.agents.length} people · {workingAgentIds.size} working
           </div>
         </div>
       </div>
@@ -58,27 +55,10 @@ export function AgentsView({ data, activeRuns, workingAgentIds, onReload, showTo
                 <span className="badge" title={AUTONOMY_LABEL[agent.autonomy_level]}>
                   {AUTONOMY_LABEL[agent.autonomy_level]}
                 </span>
-                <span className={`badge ${agent.provider === "simulation" ? "sim" : "live"}`}>
-                  {agent.provider === "simulation" ? "DRY RUN" : "live"}
-                </span>
               </div>
 
               <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
-                <button
-                  className="btn primary small"
-                  disabled={working}
-                  onClick={async () => {
-                    try {
-                      await api.runAgentTask(agent.id);
-                      await onReload();
-                      showToast(`${agent.name} is on it`);
-                    } catch (e) {
-                      showToast(String(e), true);
-                    }
-                  }}
-                >
-                  <Icon name="play" size={12} /> {working ? "Working…" : "Run task"}
-                </button>
+                <button className="btn primary small" onClick={() => ask(`${agent.name}, `)}>Ask {agent.name}</button>
                 <button className="btn small" onClick={() => setExpanded(open ? null : agent.id)}>
                   {open ? "Hide runs" : `Runs (${runs.length})`}
                 </button>

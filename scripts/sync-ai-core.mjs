@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Vendor the AI Core OS Rust crates into src-tauri/vendor/ai-core.
+ * Vendor what Studio OS uses from AI Core OS: Rust crates into src-tauri/vendor/ai-core
+ * and the shared interface (packages/ui) into src/vendor/ai-core-ui.
  *
  * Why: the crates used to be path dependencies outside this repository
  * (../../ai-core-os), so a fresh clone or CI could not build. The vendored copy
@@ -21,10 +22,11 @@ import { fileURLToPath } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const vendorDir = join(root, 'src-tauri', 'vendor', 'ai-core')
+const uiDir = join(root, 'src', 'vendor', 'ai-core-ui')
 const manifestPath = join(vendorDir, 'VENDOR.json')
 
 // Crates this repo uses. Add one here (and to Cargo.toml) when it starts using it.
-const CRATES = ['contracts']
+const CRATES = ['contracts', 'routing']
 
 function sha256(path) {
   return createHash('sha256').update(readFileSync(path)).digest('hex')
@@ -44,12 +46,18 @@ function git(cwd, ...args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
 }
 
+/** Every vendored file with its hash: crates as rust/..., interface as ui/... */
+function hashes() {
+  return Object.fromEntries([
+    ...walk(join(vendorDir, 'rust')).map((p) => [relative(vendorDir, p), sha256(p)]),
+    ...walk(uiDir).map((p) => [`ui/${relative(uiDir, p)}`, sha256(p)]),
+  ])
+}
+
 function check() {
   if (!existsSync(manifestPath)) fail('No VENDOR.json: run the sync first.')
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
-  const actual = Object.fromEntries(
-    walk(join(vendorDir, 'rust')).map((p) => [relative(vendorDir, p), sha256(p)]),
-  )
+  const actual = hashes()
   const problems = []
   for (const [file, hash] of Object.entries(manifest.files)) {
     if (!actual[file]) problems.push(`missing  ${file}`)
@@ -66,9 +74,9 @@ function sync(source) {
   const src = resolve(source)
   if (!existsSync(join(src, 'rust', 'Cargo.toml'))) fail(`${src} is not an ai-core-os checkout`)
 
-  const paths = ['rust/Cargo.toml', ...CRATES.map((c) => `rust/${c}`)]
+  const paths = ['rust/Cargo.toml', ...CRATES.map((c) => `rust/${c}`), 'packages/ui/src']
   const dirty = git(src, 'status', '--porcelain', '--', ...paths)
-  if (dirty) fail(`Uncommitted changes in the crates to vendor:\n${dirty}\nCommit them first so the pinned commit is accurate.`)
+  if (dirty) fail(`Uncommitted changes in what is vendored:\n${dirty}\nCommit them first so the pinned commit is accurate.`)
   const commit = git(src, 'rev-parse', 'HEAD')
 
   rmSync(vendorDir, { recursive: true, force: true })
@@ -81,6 +89,9 @@ function sync(source) {
     })
   }
 
+  rmSync(uiDir, { recursive: true, force: true })
+  cpSync(join(src, 'packages', 'ui', 'src'), uiDir, { recursive: true })
+
   // Workspace root without the members that are not vendored.
   const rootToml = readFileSync(join(src, 'rust', 'Cargo.toml'), 'utf8').replace(
     /members\s*=\s*\[[^\]]*\]/,
@@ -88,12 +99,10 @@ function sync(source) {
   )
   writeFileSync(join(vendorDir, 'rust', 'Cargo.toml'), rootToml)
 
-  const files = Object.fromEntries(
-    walk(join(vendorDir, 'rust')).map((p) => [relative(vendorDir, p), sha256(p)]),
-  )
+  const files = hashes()
   writeFileSync(
     manifestPath,
-    JSON.stringify({ source: 'ai-core-os', commit, crates: CRATES, files }, null, 2) + '\n',
+    JSON.stringify({ source: 'ai-core-os', commit, crates: CRATES, packages: ['ui'], files }, null, 2) + '\n',
   )
   console.log(`Vendored ${Object.keys(files).length} files from ai-core-os ${commit.slice(0, 10)}`)
 }

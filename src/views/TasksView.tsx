@@ -3,6 +3,8 @@ import { api } from "../api";
 import { DEPT_MAP, TASK_STATUSES } from "../studio/departments";
 import type { AgentRun, Bootstrap, Task } from "../types";
 import { Icon } from "../components/Icon";
+import { TaskPeek } from "../components/Peek";
+import { useStudio } from "../studio-context";
 
 interface Props {
   data: Bootstrap;
@@ -27,8 +29,8 @@ const NEXT_STATUS: Record<string, string> = {
 };
 
 export function TasksView({ data, activeRuns, onReload, showToast }: Props) {
-  const [creating, setCreating] = useState(false);
-  const [editing, setEditing] = useState<Task | null>(null);
+  const { ask } = useStudio();
+  const [editing, setEditing] = useState<string | null>(null);
   const [filterAgent, setFilterAgent] = useState("all");
 
   const runningTaskIds = useMemo(
@@ -51,21 +53,6 @@ export function TasksView({ data, activeRuns, onReload, showToast }: Props) {
     showToast(`"${task.title}" moved to ${next}`);
   };
 
-  const runTask = async (task: Task) => {
-    if (!task.assigned_agent) {
-      showToast("Assign an agent first", true);
-      return;
-    }
-    try {
-      await api.runAgentTask(task.assigned_agent, task.id, task.project_id);
-      await api.updateTask({ id: task.id, status: "running" });
-      await onReload();
-      showToast("Task sent to the agent");
-    } catch (e) {
-      showToast(String(e), true);
-    }
-  };
-
   return (
     <div className="view">
       <div className="view-header">
@@ -84,7 +71,7 @@ export function TasksView({ data, activeRuns, onReload, showToast }: Props) {
               </option>
             ))}
           </select>
-          <button className="btn primary" onClick={() => setCreating(true)}>
+          <button className="btn primary" onClick={() => ask("Create a task: ")}>
             <Icon name="plus" size={14} /> New task
           </button>
         </div>
@@ -101,7 +88,7 @@ export function TasksView({ data, activeRuns, onReload, showToast }: Props) {
               const agent = data.agents.find((a) => a.id === task.assigned_agent);
               const isRunning = runningTaskIds.has(task.id);
               return (
-                <div className="kanban-card" key={task.id} onClick={() => setEditing(task)}>
+                <div className="kanban-card" key={task.id} onClick={() => setEditing(task.id)}>
                   <div className="title">{task.title}</div>
                   <div className="row">
                     <span className="badge" style={project ? { color: DEPT_MAP[project.department]?.color } : undefined}>
@@ -131,12 +118,8 @@ export function TasksView({ data, activeRuns, onReload, showToast }: Props) {
                           →
                         </button>
                       )}
-                      {agent && status !== "done" && !isRunning && (
-                        <button
-                          className="btn ghost small"
-                          title="Run with agent"
-                          onClick={(e) => { e.stopPropagation(); runTask(task); }}
-                        >
+                      {status !== "done" && !isRunning && (
+                        <button className="btn ghost small" title="Ask the studio to do it" onClick={(e) => { e.stopPropagation(); ask(`Prepare "${task.title}"${project && project.id !== "studio-inbox" ? ` for ${project.name}` : ""}`); }}>
                           <Icon name="play" size={11} />
                         </button>
                       )}
@@ -154,134 +137,7 @@ export function TasksView({ data, activeRuns, onReload, showToast }: Props) {
         ))}
       </div>
 
-      {(creating || editing) && (
-        <TaskModal
-          task={editing}
-          data={data}
-          onClose={() => { setCreating(false); setEditing(null); }}
-          onSaved={async () => {
-            setCreating(false);
-            setEditing(null);
-            await onReload();
-            showToast(editing ? "Task updated" : "Task created");
-          }}
-        />
-      )}
-    </div>
-  );
-}
-
-function TaskModal({
-  task,
-  data,
-  onClose,
-  onSaved,
-}: {
-  task: Task | null;
-  data: Bootstrap;
-  onClose: () => void;
-  onSaved: () => void;
-}) {
-  const [title, setTitle] = useState(task?.title ?? "");
-  const [description, setDescription] = useState(task?.description ?? "");
-  const [projectId, setProjectId] = useState(task?.project_id ?? data.projects[0]?.id ?? "");
-  const [agentId, setAgentId] = useState(task?.assigned_agent ?? "");
-  const [priority, setPriority] = useState(task?.priority ?? "medium");
-  const [busy, setBusy] = useState(false);
-
-  const save = async () => {
-    if (!title.trim() || !projectId) return;
-    setBusy(true);
-    try {
-      if (task) {
-        await api.updateTask({
-          id: task.id,
-          title: title.trim(),
-          description: description.trim(),
-          priority,
-          assigned_agent: agentId || null,
-        });
-      } else {
-        await api.createTask({
-          project_id: projectId,
-          title: title.trim(),
-          description: description.trim(),
-          priority,
-          assigned_agent: agentId || null,
-        });
-      }
-      onSaved();
-    } catch (e) {
-      alert(String(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const remove = async () => {
-    if (!task) return;
-    if (!confirm(`Delete task "${task.title}"?`)) return;
-    await api.deleteTask(task.id);
-    onSaved();
-  };
-
-  return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
-        <h2>{task ? "Edit task" : "New task"}</h2>
-        <div className="field">
-          <label>Title</label>
-          <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="What needs doing?" autoFocus />
-        </div>
-        <div className="field">
-          <label>Description</label>
-          <textarea value={description} onChange={(e) => setDescription(e.target.value)} />
-        </div>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-          <div className="field">
-            <label>Project</label>
-            <select value={projectId} onChange={(e) => setProjectId(e.target.value)} disabled={!!task}>
-              {data.projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="field">
-            <label>Assign agent</label>
-            <select value={agentId} onChange={(e) => setAgentId(e.target.value)}>
-              <option value="">Unassigned</option>
-              {data.agents.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name} — {a.role}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-        <div className="field">
-          <label>Priority</label>
-          <select value={priority} onChange={(e) => setPriority(e.target.value)}>
-            <option value="low">Low</option>
-            <option value="medium">Medium</option>
-            <option value="high">High</option>
-          </select>
-        </div>
-        <div className="modal-actions">
-          {task && (
-            <button className="btn danger" onClick={remove} style={{ marginRight: "auto" }}>
-              <Icon name="trash" size={13} /> Delete
-            </button>
-          )}
-          <button className="btn" onClick={onClose}>
-            Cancel
-          </button>
-          <button className="btn primary" onClick={save} disabled={busy || !title.trim()}>
-            {task ? "Save" : "Create"}
-          </button>
-        </div>
-      </div>
+      {editing && <TaskPeek id={editing} onClose={() => setEditing(null)} />}
     </div>
   );
 }

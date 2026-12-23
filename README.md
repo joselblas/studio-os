@@ -17,20 +17,15 @@ CI runs the same three on every push and pull request.
 
 ## What is inside
 
-- **Studio**: an isometric 3D floor, a Control Room and a Calendar. Agents show as working
-  while a run or a room chat answer is in flight.
-- **Seven rooms**: Game Lab, Video Production, App Factory, Design & Research,
-  Client Services & Business, Media & Social, AI Lab. Settings sits at the bottom of the sidebar.
-- **Room chat**: one shared router for every room. It picks the owning room, an existing agent,
-  and a local model ranked by AI Lab benchmark scores. It never invents agents or skills, never
-  uses paid or remote models unless you allow it, and cannot execute work: it proposes, and you
-  create tasks.
-- **Reception and room leads**: Studio opens on a Reception tab where Nora, the coordinator,
-  answers general requests. She resolves the project or client you name, pulls its approved
-  knowledge, and hands the question to the lead of the owning room (Pixel for Game Lab, Vera for
-  Design & Research, Leo for Client Services, and so on). It is one model call through the same
-  chat core: specialists are listed as proposals, never started. Leads and Nora have desks on
-  the stage and show as working only while an answer is in flight.
+- **My studio**: a conversation beside the live 3D floor. A sentence creates tasks, projects, clients,
+  events, ideas and things to remember (each with an Undo), or starts work for a specialist in the
+  background. The result comes back as a card: keep, change with a sentence, copy or discard.
+- **Agenda**, **Rooms** (Game Lab, Video Production, App Factory, Design & Research, Media & Social),
+  **Clients** and **AI Lab**. Rooms open on their own conversation; "Made here" keeps what they produced.
+- **How a message is understood**: `ai-core-routing` (deterministic, no model) turns it into actions and
+  `conductor.rs` carries them out. A question goes to `chat.rs`, which tries local models first.
+- **Code changes**: `delegate.rs` clones the project's repository into the data folder, lets Claude Code
+  edit that copy with file tools only, and returns a patch. The original is never written.
 - **Knowledge import and review**: a project can point at a folder. Studio OS reads it without
   writing to it (text and Word files are read; PDFs and media are listed from file facts only),
   and every item arrives as pending with its source, date and a confidence you can correct.
@@ -41,7 +36,7 @@ CI runs the same three on every push and pull request.
   Nothing runs without a person approving external messages, publishing, commit or push,
   destructive changes or spending.
 - **Work (specialist executions)**: in Game Lab, Client Services, Design & Research and Media,
-  the Work tab starts a playbook. Each run records request, context, specialist, provider,
+  "Made here" starts a playbook. Each run records request, context, specialist, provider,
   tools, execution, deliverable, validation and review, and stops for your approve or reject.
   Real playbooks: Pixel reads the Cuentacolores Hub queue and workers through the project's own
   tool and checks the repository did not change; Leo analyses, drafts and plans follow-ups from
@@ -49,7 +44,7 @@ CI runs the same three on every push and pull request.
   output format) and can inspect a URL with Playwright, with desktop and mobile screenshots.
   Model choice is by task: a weak local model is not used for hard work, and a stronger remote
   free model is offered with its reason and needs your click. Client work defaults to local.
-- **Resources** (Studio tab): machines probed now (Rayito, Maxi), providers, agents, running work,
+- **Machines and helpers** (AI Lab tab): machines probed now (Rayito, Maxi), providers, agents, running work,
   tools and workload. Nothing is simulated.
 - **Knowledge sources**: folders (text, Word, PDF text through PDFKit), and ChatGPT or Claude
   `conversations.json` exports (or their zip). Everything arrives pending review.
@@ -79,6 +74,9 @@ A fresh install starts empty apart from the studio's named agents. No projects o
   (routing and chat), `adapters.rs` and `project_intel.rs` (read-only project scanning),
   `agents.rs` (providers, run persistence), `lab.rs` (AI Lab), `secrets.rs` (Keychain).
 - Migrations in `src-tauri/migrations/`, applied once each in their own transaction.
+- Shared with other apps through `ai-core-os`, copied and pinned by `scripts/sync-ai-core.mjs`:
+  the crates in `src-tauri/vendor/ai-core` and the interface in `src/vendor/ai-core-ui`. Do not edit the
+  copies; change them in `ai-core-os`, commit there and sync.
 - Frontend in `src/`: views in `src/views/`, components in `src/components/`, the Three.js
   stage in `src/studio/`, label helpers in `src/lib/honesty.ts`.
 - Events: `agent://run-update` for runs and `chat://update` for chat answers. Rust writes the

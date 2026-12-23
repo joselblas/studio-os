@@ -238,6 +238,25 @@ pub fn bootstrap(db: State<Db>) -> Result<Bootstrap, String> {
     })
 }
 
+/// Columns where an empty value means "none".
+const NULLABLE: [&str; 4] = ["client_id", "assigned_agent", "due", "completed_at"];
+
+/// Updates the given columns of one row. Columns that were not sent keep their value.
+/// Table and column names come from this file, never from the caller.
+fn update_row(conn: &rusqlite::Connection, table: &str, id: &str, cols: &[(&str, Option<String>)]) -> Result<(), String> {
+    let set: Vec<(&str, Option<&str>)> = cols.iter().filter_map(|(c, v)| v.as_deref().map(|v| (*c, if v.is_empty() && NULLABLE.contains(c) { None } else { Some(v) }))).collect();
+    if set.is_empty() {
+        return Ok(());
+    }
+    let sql = format!("UPDATE {table} SET {} WHERE id = ?1", set.iter().enumerate().map(|(i, (c, _))| format!("{c} = ?{}", i + 2)).collect::<Vec<_>>().join(", "));
+    let mut p: Vec<&dyn rusqlite::types::ToSql> = vec![&id];
+    p.extend(set.iter().map(|(_, v)| v as &dyn rusqlite::types::ToSql));
+    match conn.execute(&sql, p.as_slice()).map_err(|e| e.to_string())? {
+        0 => Err("this item no longer exists".into()),
+        _ => Ok(()),
+    }
+}
+
 // ---------- Projects ----------
 
 #[tauri::command]
@@ -286,49 +305,11 @@ pub fn update_project(
     description: Option<String>,
     priority: Option<String>,
 ) -> Result<(), String> {
+    if let Some(v) = status.as_deref().filter(|v| !PROJECT_STATUSES.contains(v)) {
+        return Err(format!("unknown project status: {v}"));
+    }
     let conn = db.0.lock().map_err(|e| e.to_string())?;
-    let mut sets = vec!["updated_at = ?1".to_string()];
-    let mut values: Vec<Box<dyn rusqlite::types::ToSql>> = vec![Box::new(now())];
-    let mut idx = 2;
-    if let Some(v) = name {
-        sets.push(format!("name = ?{idx}"));
-        values.push(Box::new(v));
-        idx += 1;
-    }
-    if let Some(v) = department {
-        sets.push(format!("department = ?{idx}"));
-        values.push(Box::new(v));
-        idx += 1;
-    }
-    if let Some(v) = status {
-        if !TASK_STATUSES.contains(&v.as_str()) {
-            return Err(format!("unknown task status: {v}"));
-        }
-        sets.push(format!("status = ?{idx}"));
-        values.push(Box::new(v));
-        idx += 1;
-    }
-    if let Some(v) = client_id {
-        sets.push(format!("client_id = ?{idx}"));
-        values.push(Box::new(v));
-        idx += 1;
-    }
-    if let Some(v) = description {
-        sets.push(format!("description = ?{idx}"));
-        values.push(Box::new(v));
-        idx += 1;
-    }
-    if let Some(v) = priority {
-        sets.push(format!("priority = ?{idx}"));
-        values.push(Box::new(v));
-        idx += 1;
-    }
-    let sql = format!("UPDATE projects SET {} WHERE id = ?{}", sets.join(", "), idx);
-    let mut all: Vec<Box<dyn rusqlite::types::ToSql>> = vec![Box::new(id)];
-    all.extend(values);
-    let params_ref: Vec<&dyn rusqlite::types::ToSql> = all.iter().map(|b| b.as_ref()).collect();
-    conn.execute(&sql, rusqlite::params_from_iter(params_ref)).map_err(|e| e.to_string())?;
-    Ok(())
+    update_row(&conn, "projects", &id, &[("name", name), ("department", department), ("status", status), ("client_id", client_id), ("description", description), ("priority", priority), ("updated_at", Some(now()))])
 }
 
 #[tauri::command]
@@ -337,6 +318,7 @@ pub fn delete_project(db: State<Db>, id: String) -> Result<(), String> {
     remove_or_archive_project(&conn, &id)
 }
 
+pub const PROJECT_STATUSES: [&str; 5] = ["planning", "active", "review", "done", "paused"];
 pub const TASK_STATUSES: [&str; 5] = ["backlog", "assigned", "running", "review", "done"];
 
 /// A project with history (runs, chat, scans, activity) is archived, not deleted, so records that
@@ -401,51 +383,14 @@ pub fn update_task(
     status: Option<String>,
     priority: Option<String>,
     assigned_agent: Option<String>,
+    due: Option<String>,
 ) -> Result<(), String> {
+    if let Some(v) = status.as_deref().filter(|v| !TASK_STATUSES.contains(v)) {
+        return Err(format!("unknown task status: {v}"));
+    }
     let conn = db.0.lock().map_err(|e| e.to_string())?;
-    let mut sets = vec![];
-    let mut values: Vec<Box<dyn rusqlite::types::ToSql>> = vec![];
-    let mut idx = 1;
-    if let Some(v) = title {
-        sets.push(format!("title = ?{idx}"));
-        values.push(Box::new(v));
-        idx += 1;
-    }
-    if let Some(v) = description {
-        sets.push(format!("description = ?{idx}"));
-        values.push(Box::new(v));
-        idx += 1;
-    }
-    if let Some(v) = status {
-        sets.push(format!("status = ?{idx}"));
-        let is_done = v == "done";
-        values.push(Box::new(v));
-        idx += 1;
-        if is_done {
-            sets.push(format!("completed_at = ?{idx}"));
-            values.push(Box::new(now()));
-            idx += 1;
-        }
-    }
-    if let Some(v) = priority {
-        sets.push(format!("priority = ?{idx}"));
-        values.push(Box::new(v));
-        idx += 1;
-    }
-    if let Some(v) = assigned_agent {
-        sets.push(format!("assigned_agent = ?{idx}"));
-        values.push(Box::new(v));
-        idx += 1;
-    }
-    if sets.is_empty() {
-        return Ok(());
-    }
-    let sql = format!("UPDATE tasks SET {} WHERE id = ?{}", sets.join(", "), idx);
-    let mut all: Vec<Box<dyn rusqlite::types::ToSql>> = vec![Box::new(id)];
-    all.extend(values);
-    let params_ref: Vec<&dyn rusqlite::types::ToSql> = all.iter().map(|b| b.as_ref()).collect();
-    conn.execute(&sql, rusqlite::params_from_iter(params_ref)).map_err(|e| e.to_string())?;
-    Ok(())
+    let completed = status.as_deref().map(|v| if v == "done" { now() } else { String::new() });
+    update_row(&conn, "tasks", &id, &[("title", title), ("description", description), ("status", status), ("completed_at", completed), ("priority", priority), ("assigned_agent", assigned_agent), ("due", due)])
 }
 
 #[tauri::command]
@@ -498,31 +443,7 @@ pub fn update_client(
     notes: Option<String>,
 ) -> Result<(), String> {
     let conn = db.0.lock().map_err(|e| e.to_string())?;
-    let mut sets = vec![];
-    let mut values: Vec<Box<dyn rusqlite::types::ToSql>> = vec![];
-    let mut idx = 1;
-    for (col, v) in [
-        ("name", name),
-        ("company", company),
-        ("email", email),
-        ("status", status),
-        ("notes", notes),
-    ] {
-        if let Some(v) = v {
-            sets.push(format!("{col} = ?{idx}"));
-            values.push(Box::new(v));
-            idx += 1;
-        }
-    }
-    if sets.is_empty() {
-        return Ok(());
-    }
-    let sql = format!("UPDATE clients SET {} WHERE id = ?{}", sets.join(", "), idx);
-    let mut all: Vec<Box<dyn rusqlite::types::ToSql>> = vec![Box::new(id)];
-    all.extend(values);
-    let params_ref: Vec<&dyn rusqlite::types::ToSql> = all.iter().map(|b| b.as_ref()).collect();
-    conn.execute(&sql, rusqlite::params_from_iter(params_ref)).map_err(|e| e.to_string())?;
-    Ok(())
+    update_row(&conn, "clients", &id, &[("name", name), ("company", company), ("email", email), ("status", status), ("notes", notes)])
 }
 
 #[tauri::command]
@@ -559,25 +480,7 @@ pub fn create_idea(db: State<Db>, title: String, body: String, tags: String) -> 
 #[tauri::command]
 pub fn update_idea(db: State<Db>, id: String, status: Option<String>, title: Option<String>, body: Option<String>) -> Result<(), String> {
     let conn = db.0.lock().map_err(|e| e.to_string())?;
-    let mut sets = vec![];
-    let mut values: Vec<Box<dyn rusqlite::types::ToSql>> = vec![];
-    let mut idx = 1;
-    for (col, v) in [("status", status), ("title", title), ("body", body)] {
-        if let Some(v) = v {
-            sets.push(format!("{col} = ?{idx}"));
-            values.push(Box::new(v));
-            idx += 1;
-        }
-    }
-    if sets.is_empty() {
-        return Ok(());
-    }
-    let sql = format!("UPDATE ideas SET {} WHERE id = ?{}", sets.join(", "), idx);
-    let mut all: Vec<Box<dyn rusqlite::types::ToSql>> = vec![Box::new(id)];
-    all.extend(values);
-    let params_ref: Vec<&dyn rusqlite::types::ToSql> = all.iter().map(|b| b.as_ref()).collect();
-    conn.execute(&sql, rusqlite::params_from_iter(params_ref)).map_err(|e| e.to_string())?;
-    Ok(())
+    update_row(&conn, "ideas", &id, &[("status", status), ("title", title), ("body", body)])
 }
 
 #[tauri::command]
@@ -888,5 +791,26 @@ mod project_tests {
     fn task_statuses_are_a_closed_set() {
         assert!(TASK_STATUSES.contains(&"review"));
         assert!(!TASK_STATUSES.contains(&"banana"));
+    }
+}
+
+#[cfg(test)]
+mod update_tests {
+    use super::*;
+
+    #[test]
+    fn edits_reach_the_right_row_and_only_the_given_columns() {
+        let dir = std::env::temp_dir().join(format!("sos_upd_{}", uid()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let c = db::init(&dir);
+        c.execute("INSERT INTO clients (id, name, company, status, created_at, is_sample) VALUES ('c','A','B','active','x',0)", []).unwrap();
+        for id in ["p1", "p2"] {
+            c.execute("INSERT INTO projects (id, name, department, status, client_id, description, priority, created_at, updated_at, is_sample) VALUES (?1,?1,'app','active','c','keep','low','x','x',0)", params![id]).unwrap();
+        }
+        update_row(&c, "projects", "p1", &[("name", Some("New".into())), ("status", None), ("client_id", Some(String::new()))]).unwrap();
+        let get = |id: &str| c.query_row("SELECT name, status, client_id, description FROM projects WHERE id = ?1", params![id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, String>(3)?))).unwrap();
+        assert_eq!(get("p1"), ("New".into(), "active".into(), None, "keep".into()));
+        assert_eq!(get("p2").0, "p2", "other rows are untouched");
+        assert!(update_row(&c, "projects", "nope", &[("name", Some("x".into()))]).is_err());
     }
 }

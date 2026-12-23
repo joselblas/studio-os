@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.7.0
+
+Ask, and the studio does it. The home screen is now a conversation beside the live studio floor, and the forms are gone.
+
+### Ask for things
+- Say it in Spanish or English and it is done: tasks, projects, clients, agenda, reminders, ideas, things to remember. Each one has an Undo beside it.
+- Several things in one message ("create this, and then write that") are split and done together.
+- Any other work ("write three posts", "prepare a proposal") goes to the right person in the background. You can keep asking meanwhile. Call someone by name and they do it.
+- Results come back in the conversation. Keep it, change it with a sentence ("shorter, in Spanish"), copy it or discard it. Every version is kept.
+- Stop work at any time and try again after a failure. Two jobs run at once; the rest wait their turn.
+- A macOS notice tells you when work is ready and you are in another app.
+
+### Code
+- "Fix ... in Hireframe": Claude Code changes a private copy of the repository and brings back the diff. Your repository is never written, nothing is committed or pushed, and no command is run. It needs your permission once, and a yes each time for client code.
+
+### The studio
+- New menu: My studio, Agenda, Rooms, Clients, AI Lab. The next event, the theme switch and new versions sit at the bottom.
+- The floor is on the home screen. The camera goes to whoever is working and their bubble says which step they are on. It draws less when nothing happens.
+- Dark theme.
+- Agenda with your tasks beside the month. Projects, tasks and clients are edited by clicking the text.
+- Rooms open on the conversation, with fewer tabs. The rest is under More.
+- Settings > About shows the notes of a new version properly.
+
+### Models
+- Client work stays on this Mac without asking when a local model is good enough.
+- If no local model answers in the chat, an account you have already allowed can answer. Never for client material and never in Economy.
+
+### Fixed
+- Editing a project, task, client or idea did not save anything. It does now.
+- Creating a task from its form, giving a task to an agent and changing an agent's level failed silently.
+- A character could stay busy after its work had ended.
+- "guion" was sent to Design because it contains "ui". Short keywords now need the whole word.
+
+### Known limits
+- Specialists write from what the studio knows and what you give them. They cannot browse the web.
+- Code changes are not tested: run your tests after applying the patch.
+- With small local models, check the result before using it.
+
 ## 0.6.0
 
 - Campaign autopilot: a campaign now runs every phase that needs no decision by itself (inventory, creative plan, assembly, technical QA, captions) and stops only to ask you to confirm the plan, review the videos, approve captions and upload to Meta. It resumes after a restart and reuses finished work.

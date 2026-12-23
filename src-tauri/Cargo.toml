@@ -1,6 +1,6 @@
 [package]
 name = "studio-os"
-version = "0.6.0"
+version = "0.7.0"
 description = "Studio OS - a living operating system for an independent creative studio"
 authors = ["Jose Blas"]
 edition = "2021"
@@ -28,8 +28,10 @@ ureq = { version = "2", features = ["json"] }
 # Vendored and pinned to one ai-core-os commit; see vendor/ai-core/VENDOR.json.
 # Update with: node scripts/sync-ai-core.mjs <path-to-ai-core-os>
 ai-core-contracts = { path = "vendor/ai-core/rust/contracts" }
+ai-core-routing = { path = "vendor/ai-core/rust/routing" }
 keyring = { version = "3", features = ["apple-native"] }
 tauri-plugin-dialog = "2"
+tauri-plugin-notification = "2"
 
 [profile.release]
 codegen-units = 1

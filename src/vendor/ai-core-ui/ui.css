@@ -1,0 +1,93 @@
+/* AI Core UI. Every value comes from a variable, so each app keeps its own identity:
+   set --aic-* on :root and the same components look like your product. */
+:root {
+  --aic-ink: #151922;
+  --aic-ink-soft: #424856;
+  --aic-ink-faint: #666b78;
+  --aic-surface: #ffffff;
+  --aic-nav-bg: #eceae1;
+  --aic-line: #dcd9cc;
+  --aic-outline: #151922;
+  --aic-accent: #2350e8;
+  --aic-ask: #c63f17;
+  --aic-ok: #3b6a37;
+  --aic-bad: #9a2a2a;
+  --aic-radius: 2px;
+  --aic-tile-mix: 26%;
+}
+
+/* ---- Side navigation ---- */
+.aic-nav { width: 244px; flex: none; display: flex; flex-direction: column; padding: 46px 12px 12px; background: var(--aic-nav-bg); border-right: 1px solid var(--aic-line); color: var(--aic-ink); overflow-y: auto; }
+.aic-brand { display: flex; align-items: center; gap: 11px; padding: 0 8px 22px; font-size: 17px; letter-spacing: -0.02em; }
+.aic-brand-name b { font-weight: 800; }
+.aic-nav-list { display: grid; gap: 4px; }
+.aic-nav button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; text-align: left; }
+.aic-nav-item { width: 100%; display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 5px 8px 5px 6px; border-radius: var(--aic-radius); font-size: 14px; font-weight: 500; color: var(--aic-ink-soft); }
+.aic-nav button.aic-nav-item { color: var(--aic-ink-soft); }
+.aic-nav button.aic-nav-item:hover { color: var(--aic-ink); background: color-mix(in srgb, var(--aic-surface) 55%, transparent); }
+.aic-nav button.aic-nav-item[data-active] { color: var(--aic-ink); font-weight: 700; background: var(--aic-surface); box-shadow: 0 0 0 2px var(--aic-outline); }
+.aic-tile { width: 32px; height: 32px; flex: none; display: grid; place-items: center; color: color-mix(in srgb, var(--tone) 82%, var(--aic-ink)); background: color-mix(in srgb, var(--tone) var(--aic-tile-mix), var(--aic-surface)); }
+.aic-nav-item[data-active] .aic-tile { color: #fff; background: var(--tone); }
+.aic-nav-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aic-nav-sub { display: grid; gap: 1px; margin: 3px 0 6px 21px; padding-left: 9px; border-left: 2px solid var(--aic-line); }
+.aic-nav-item[data-sub] { min-height: 32px; gap: 9px; padding: 3px 8px 3px 4px; font-size: 13px; }
+.aic-nav-item[data-sub] .aic-tile { width: 22px; height: 22px; }
+.aic-live { width: 8px; height: 8px; flex: none; background: var(--aic-ok); animation: aic-blink 1s steps(2, jump-none) infinite; }
+.aic-badge { min-width: 20px; padding: 1px 5px; text-align: center; font-size: 11px; font-weight: 700; color: #fff; background: var(--aic-ask); font-variant-numeric: tabular-nums; }
+.aic-nav-foot { margin-top: auto; padding-top: 18px; display: grid; gap: 8px; }
+.aic-next { display: flex; align-items: center; gap: 12px; padding: 6px; width: 100%; border-radius: var(--aic-radius); }
+.aic-nav button.aic-next:hover { background: color-mix(in srgb, var(--aic-surface) 55%, transparent); }
+.aic-leaf { width: 38px; flex: none; display: grid; text-align: center; background: var(--aic-surface); border: 2px solid var(--aic-outline); }
+.aic-leaf i { font-style: normal; font-size: 10px; font-weight: 700; line-height: 14px; color: #fff; background: var(--aic-ask); }
+.aic-leaf b { font-size: 16px; line-height: 21px; font-variant-numeric: tabular-nums; }
+.aic-next-text { min-width: 0; display: grid; font-size: 13px; }
+.aic-next-text span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aic-next-text small { font-size: 12px; color: var(--aic-ink-faint); }
+.aic-nav-row { display: flex; align-items: center; gap: 4px; }
+.aic-theme { width: 40px; height: 40px; flex: none; display: grid; place-items: center; }
+.aic-nav button.aic-theme { color: var(--aic-ink-soft); }
+.aic-nav button.aic-theme:hover { color: var(--aic-ink); }
+.aic-update { display: flex; align-items: center; gap: 9px; padding: 9px 10px; font-size: 13px; font-weight: 700; }
+.aic-nav button.aic-update { color: var(--aic-accent); background: color-mix(in srgb, var(--aic-accent) 12%, var(--aic-surface)); }
+.aic-update span { width: 8px; height: 8px; background: var(--aic-accent); }
+.aic-foot-note { padding: 2px 8px 0; font-size: 11.5px; line-height: 1.5; color: var(--aic-ink-faint); }
+
+/* ---- Characters and work ---- */
+.aic-char { display: block; flex: none; overflow: visible; }
+.aic-job { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--aic-line); }
+.aic-job:last-child { border-bottom: 0; }
+.aic-job-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 6px 4px; font: inherit; color: var(--aic-ink); background: none; border: 0; text-align: left; cursor: pointer; }
+.aic-job-main:disabled { cursor: default; color: var(--aic-ink); }
+.aic-job-main:hover:not(:disabled) .aic-job-title { color: var(--aic-accent); }
+.aic-job-text { min-width: 0; display: grid; gap: 1px; }
+.aic-job-title { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aic-job-step { font-size: 12px; color: var(--aic-ink-faint); }
+.aic-job-step b { font-weight: 600; color: var(--aic-ink-soft); }
+.aic-job[data-state="review"] .aic-job-step { color: var(--aic-ask); }
+.aic-job[data-state="failed"] .aic-job-step { color: var(--aic-bad); }
+.aic-job-stop { width: 30px; height: 30px; flex: none; display: grid; place-items: center; background: none; border: 0; cursor: pointer; }
+.aic-job-stop span { width: 10px; height: 10px; background: var(--aic-ink-faint); }
+.aic-job-stop:hover span { background: var(--aic-bad); }
+
+/* ---- Ask bar ---- */
+.aic-ask { background: var(--aic-surface); border: 2px solid var(--aic-outline); border-radius: var(--aic-radius); box-shadow: 4px 4px 0 color-mix(in srgb, var(--aic-outline) 16%, transparent); }
+.aic-ask:focus-within { border-color: var(--aic-accent); }
+.aic-ask textarea { display: block; width: 100%; min-height: 0; max-height: 220px; padding: 13px 15px 6px; font: inherit; font-size: 15px; line-height: 1.5; color: var(--aic-ink); background: none; border: 0; outline: 0; box-shadow: none; resize: none; }
+.aic-ask-row { display: flex; align-items: center; gap: 8px; padding: 4px 8px 8px 12px; }
+.aic-ask-hint { flex: 1; font-size: 12px; color: var(--aic-ink-faint); }
+.aic-ask-send { width: 34px; height: 34px; display: grid; place-items: center; color: #fff; background: var(--aic-accent); border: 0; border-radius: var(--aic-radius); cursor: pointer; }
+.aic-ask-send:disabled { color: var(--aic-ink-faint); background: var(--aic-line); cursor: default; }
+
+.aic-nav button:focus-visible, .aic-job button:focus-visible, .aic-ask-send:focus-visible { outline: 2px solid var(--aic-accent); outline-offset: 2px; }
+@keyframes aic-blink { 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .aic-live { animation: none; } }
+
+@media (max-width: 1080px) {
+  .aic-nav { width: 64px; padding-inline: 10px; }
+  .aic-brand { justify-content: center; padding-inline: 0; }
+  .aic-brand-name, .aic-nav-label, .aic-next-text, .aic-foot-note, .aic-nav-sub { display: none; }
+  .aic-nav-item, .aic-next { justify-content: center; position: relative; }
+  .aic-nav-row { flex-direction: column; }
+  .aic-badge, .aic-live { position: absolute; top: 0; right: 0; }
+  .aic-update { font-size: 0; justify-content: center; }
+}

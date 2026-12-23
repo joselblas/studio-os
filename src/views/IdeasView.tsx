@@ -1,5 +1,5 @@
-import { useState } from "react";
 import { api } from "../api";
+import { useStudio } from "../studio-context";
 import type { Bootstrap, Idea } from "../types";
 import { Icon } from "../components/Icon";
 
@@ -22,7 +22,7 @@ const STATUS_COLOR: Record<string, string> = {
 };
 
 export function IdeasView({ data, onReload, showToast }: Props) {
-  const [creating, setCreating] = useState(false);
+  const { ask } = useStudio();
 
   const cycle = async (idea: Idea) => {
     await api.updateIdea({ id: idea.id, status: STATUS_FLOW[idea.status] ?? "spark" });
@@ -36,7 +36,7 @@ export function IdeasView({ data, onReload, showToast }: Props) {
           <div className="view-title">Ideas</div>
           <div className="view-subtitle">Creative backlog · {data.ideas.length} sparks</div>
         </div>
-        <button className="btn primary" onClick={() => setCreating(true)}>
+        <button className="btn primary" onClick={() => ask("Idea: ")}>
           <Icon name="plus" size={14} /> New idea
         </button>
       </div>
@@ -89,53 +89,6 @@ export function IdeasView({ data, onReload, showToast }: Props) {
           ))}
         </div>
       )}
-
-      {creating && (
-        <IdeaModal
-          onClose={() => setCreating(false)}
-          onSaved={async () => {
-            setCreating(false);
-            await onReload();
-            showToast("Idea captured");
-          }}
-        />
-      )}
-    </div>
-  );
-}
-
-function IdeaModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
-  const [title, setTitle] = useState("");
-  const [body, setBody] = useState("");
-  const [tags, setTags] = useState("");
-
-  const save = async () => {
-    if (!title.trim()) return;
-    await api.createIdea({ title: title.trim(), body: body.trim(), tags: tags.trim() });
-    onSaved();
-  };
-
-  return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
-        <h2>Capture an idea</h2>
-        <div className="field">
-          <label>Title</label>
-          <input value={title} onChange={(e) => setTitle(e.target.value)} autoFocus placeholder="One line is enough" />
-        </div>
-        <div className="field">
-          <label>Details</label>
-          <textarea value={body} onChange={(e) => setBody(e.target.value)} />
-        </div>
-        <div className="field">
-          <label>Tags (comma separated)</label>
-          <input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="ai, experiment" />
-        </div>
-        <div className="modal-actions">
-          <button className="btn" onClick={onClose}>Cancel</button>
-          <button className="btn primary" onClick={save} disabled={!title.trim()}>Capture</button>
-        </div>
-      </div>
     </div>
   );
 }

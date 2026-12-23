@@ -1,12 +1,32 @@
 {
   "source": "ai-core-os",
-  "commit": "8da1633dd7e3af573041cfa9cb9c3b3e198f74f0",
+  "commit": "e6382241dc007094a9b80e4ed39c4ff8d4e7778d",
   "crates": [
-    "contracts"
+    "contracts",
+    "routing"
+  ],
+  "packages": [
+    "ui"
   ],
   "files": {
-    "rust/Cargo.toml": "c6e69f8323c03d1e1133295ac3cd0b0205da9aa003d01db7fb6b7835716f2177",
+    "rust/Cargo.toml": "d2861b6c743052b93449386c378b2365dee866cb1c60add849ab23fdce42a49e",
     "rust/contracts/Cargo.toml": "979c77eff3ccdb4f257abe691ddab28719fccfee886608c6b83ced3d24ee5cc5",
-    "rust/contracts/src/lib.rs": "42d22bb5adb696c646716c86fee2efbd74e3ec54061c64c0d910b22a87b8a2fd"
+    "rust/contracts/src/lib.rs": "42d22bb5adb696c646716c86fee2efbd74e3ec54061c64c0d910b22a87b8a2fd",
+    "rust/routing/Cargo.toml": "e296df8ae0b08013f114b5d56373a15a7caf94ea1e39b3f77d8d6b96739abc6e",
+    "rust/routing/README.md": "e6ebd1dc26368e485650ffe32d475df44698b06f513139a8b8fe2c16890aec6f",
+    "rust/routing/src/dates.rs": "45491af768a6239ca384aab33ec74de6b43f9ae1948d13aee3433ed6c8374454",
+    "rust/routing/src/lib.rs": "408e2fcc2656a8caf02f00c3d15ce8736d0bd0b1570a22783769422b8f5aec6d",
+    "rust/routing/src/policy.rs": "022ece38f35a2567b187c18657d40aa435279d27f9d9659c218be08f6b1f8185",
+    "rust/routing/src/tests.rs": "d08bc1937ef543cb233028db85d373f935ee0b5a6e71eb51e9179564e251fc9d",
+    "rust/routing/src/text.rs": "55e065e4200350394ee2b6fc414bbbf412ca923602bfa1925e359c95cd4d9dc6",
+    "ui/ask.tsx": "199e360490caef4e184dc47cd3a96c1e07c51a95e0d250304af79cf7a11d2c78",
+    "ui/character.tsx": "90665317ea417173dd7b78f1ac97977f30dd6a4da46e91c37140901e3a5796dc",
+    "ui/index.ts": "452aec7490daede2abe54ec375ece8a8a549cf46d8150805fa2d58a46511dd04",
+    "ui/jobs.ts": "6af89fe00d0668de643386cf8913b4227f902c9788cf8f1473a5a832b5845d59",
+    "ui/nav.tsx": "083ca900ee06953baba3bbf621d188d42d5a07b4762e85155988680d3ff6418c",
+    "ui/poses.ts": "2fdd32748bbc459e9fcefed47d1807526c8f618aaece3e30b8cbcb19d38e9077",
+    "ui/theme.ts": "7025484aeb031458ed56f35833962003cd66296308d2749abd508d81d067dbb3",
+    "ui/ui.css": "c5355f84e6adbe126a26b878f8c174c4b9889ee61ae734d46c5513b7657c1ef5",
+    "ui/work.tsx": "0dc0a90bcce7472ada5dbe008004038ae7980e76a7b61e37bcc19fdc103c42a7"
   }
 }

@@ -1,40 +1,36 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { check } from "@tauri-apps/plugin-updater";
 import { api } from "./api";
 import { useOffice } from "./office";
 import type { AgentRun, Bootstrap, RunUpdate } from "./types";
-import { StudioHome } from "./views/StudioHome";
+import { isBusy, SideNav, useTheme, type NavItem } from "./vendor/ai-core-ui";
+import { AskDock } from "./components/AskDock";
+import { JobSheet } from "./components/JobCard";
+import { ASK_EVENT, DOCK_EVENT, dayWord, isLatest, StudioProvider, timeOf, toJob, useExecs, useNextEvent, type StudioCtx } from "./studio-context";
+import { useUpdate } from "./update";
+import { AgendaView } from "./views/AgendaView";
+import { HomeView } from "./views/HomeView";
+import { MAKING_ROOMS, RoomsView } from "./views/RoomsView";
 import { RoomView } from "./views/RoomView";
-import { PixelSprite } from "./components/PixelSprite";
 import { DEPARTMENTS } from "./studio/departments";
 import { SettingsView } from "./views/SettingsView";
 import { Icon } from "./components/Icon";
 
-type ViewId = "studio" | "game" | "video" | "app" | "design" | "clients" | "media" | "ai" | "settings";
+type ViewId = "studio" | "agenda" | "rooms" | "game" | "video" | "app" | "design" | "clients" | "media" | "ai" | "settings";
+const VIEWS = ["studio", "agenda", "rooms", "settings", ...DEPARTMENTS.map((d) => d.id)];
 
-// Home, the seven rooms (ids unchanged), and Settings pinned to the bottom.
-const ROOM_NAV: { id: ViewId; label: string }[] = DEPARTMENTS.map((d) => ({ id: d.id as ViewId, label: d.name }));
-
-function NavButton(p: { id: string; label: string; sprite: string; color?: string; active: boolean; onClick: () => void; badge?: number; working?: boolean; separated?: boolean }) {
-  return (
-    <button className={`nav-item ${p.active ? "active" : ""} ${p.separated ? "separated" : ""}`} onClick={p.onClick} title={p.label} aria-label={p.label} aria-current={p.active ? "page" : undefined}>
-      <PixelSprite name={p.sprite} color={p.color ?? "var(--blue)"} size={20} className="nav-sprite" />
-      <span className="nav-text">{p.label}</span>
-      {p.working && <span className="nav-live" title="agents working" />}
-      {!!p.badge && <span className="nav-badge" title="awaiting your approval">{p.badge}</span>}
-    </button>
-  );
-}
+/** What a busy person's bubble says on the floor: the step, in two words. */
+const STEP_LABEL: Record<string, string> = { queue: "Waiting", request: "On it", context: "Reading", memory: "Remembering", tools: "Checking", execution: "Working", check: "Second pass", deliverable: "Finishing", validation: "Reviewing" };
+const STEP_MODE: Record<string, string> = { queue: "waiting", context: "inspecting", memory: "inspecting", tools: "inspecting", check: "reviewing", validation: "reviewing" };
 
 export default function App() {
   const [view, setView] = useState<ViewId>("studio");
   const [data, setData] = useState<Bootstrap | null>(null);
   const [appVersion, setAppVersion] = useState("");
   const [chatBusy, setChatBusy] = useState<Record<string, string[]>>({});
-  const [execBusy, setExecBusy] = useState<Record<string, { department: string; agent_id: string | null }>>({});
-  // Executions waiting for a human decision: the specialist is shown asking for approval.
-  const [execReview, setExecReview] = useState<Record<string, string | null>>({});
+  const { execs, reloadExecs } = useExecs();
+  const [openJobId, setOpenJobId] = useState<string | null>(null);
+  const [settingsTab, setSettingsTab] = useState<string | undefined>(undefined);
   // What the campaign agents are doing right now (real phase state), for the studio floor.
   const [campaignFloor, setCampaignFloor] = useState<{ agent_id: string; mode: string; label: string }[]>([]);
   useEffect(() => {
@@ -47,19 +43,11 @@ export default function App() {
   }, []);
   const office = useOffice(data?.agents ?? []);
   useEffect(() => {
-    api.execList(null, null).then((l) => {
-      const m: Record<string, string | null> = {};
-      for (const e of l) if (e.state === "review_requested") m[e.id] = e.agent_id;
-      setExecReview(m);
-    }).catch(() => {});
-  }, []);
-  useEffect(() => {
     api.appInfo().then((i) => setAppVersion(i.version)).catch(() => {});
   }, []);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [toast, setToast] = useState<{ msg: string; error?: boolean } | null>(null);
-  const [selectedDept, setSelectedDept] = useState<string | null>(null);
-  const [selectedAgent, setSelectedAgent] = useState<string | null>(null);
+  const theme = useTheme("studio-os.theme", "light");
   const [liveRuns, setLiveRuns] = useState<Record<string, RunUpdate>>({});
   const toastTimer = useRef<number | null>(null);
 
@@ -80,19 +68,28 @@ export default function App() {
   const showToast = useCallback((msg: string, error?: boolean) => {
     setToast({ msg, error });
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(null), 2600);
+    toastTimer.current = window.setTimeout(() => setToast(null), error ? 5200 : 2600);
   }, []);
 
-  // Silent update check on launch (can be turned off in Settings > General). Failures are not shown.
-  const updateChecked = useRef(false);
-  const autoCheck = data ? data.settings.auto_update_check !== "0" : false;
+  const updates = useUpdate(!!data && data.settings.auto_update_check !== "0");
+  const nextEvent = useNextEvent(data);
+
+  const ask = useCallback((text: string) => {
+    // The ask bar on screen takes it. If there is none, the dock opens.
+    const free = window.dispatchEvent(new CustomEvent(ASK_EVENT, { detail: text, cancelable: true }));
+    if (free) window.dispatchEvent(new CustomEvent(DOCK_EVENT, { detail: text }));
+  }, []);
+  // From anywhere: Cmd+K and type.
   useEffect(() => {
-    if (!data || !autoCheck || updateChecked.current) return;
-    updateChecked.current = true;
-    check()
-      .then((u) => u && showToast(`Update ${u.version} available. See Settings > About.`))
-      .catch(() => {});
-  }, [data, autoCheck, showToast]);
+    const f = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        ask("");
+      }
+    };
+    window.addEventListener("keydown", f);
+    return () => window.removeEventListener("keydown", f);
+  }, [ask]);
 
   // Background onboarding (new client workspace, imported knowledge) finished: refetch.
   useEffect(() => {
@@ -118,28 +115,6 @@ export default function App() {
     };
   }, []);
 
-  // Specialist executions in flight: the agent doing the work is shown working, nothing else.
-  useEffect(() => {
-    const un = listen<{ id: string; department: string; agent_id: string | null; state: string }>("exec://update", (ev) => {
-      const u = ev.payload;
-      setExecBusy((prev) => {
-        const next = { ...prev };
-        if (u.state === "received" || u.state === "running") next[u.id] = { department: u.department, agent_id: u.agent_id };
-        else delete next[u.id];
-        return next;
-      });
-      setExecReview((prev) => {
-        const next = { ...prev };
-        if (u.state === "review_requested") next[u.id] = u.agent_id;
-        else delete next[u.id];
-        return next;
-      });
-    });
-    return () => {
-      un.then((f) => f());
-    };
-  }, []);
-
   // Listen for agent run updates from the Rust simulation/provider threads.
   useEffect(() => {
     const unlisten = listen<RunUpdate>("agent://run-update", (ev) => {
@@ -156,7 +131,7 @@ export default function App() {
             });
             reload();
             if (u.status === "awaiting_approval") {
-              showToast("Agent finished — waiting for your approval in the Control Room");
+              showToast("Finished. It is waiting for your approval.");
             } else if (u.status === "done") {
               showToast("Agent run completed");
             } else if (u.status === "failed") {
@@ -223,66 +198,62 @@ export default function App() {
   for (const a of data.agents) {
     if (a.lead_of ? busyRooms.has(a.lead_of) : busyRooms.has(a.department)) workingAgentIds.add(a.id);
   }
-  for (const e of Object.values(execBusy)) if (e.agent_id) workingAgentIds.add(e.agent_id);
+  const agentLabels: Record<string, string> = {};
+  const running = execs.filter((e) => e.state === "running" || e.state === "received");
+  for (const e of running) if (e.agent_id) workingAgentIds.add(e.agent_id);
   // Animation modes: real work and real pending reviews override the office's own discovery modes.
   const agentModes: Record<string, string> = { ...office.modes };
   if (office.snap === null && Object.keys(office.modes).length === 0) for (const a of data.agents) agentModes[a.id] = "idle";
-  for (const id of Object.values(execReview)) if (id) agentModes[id] = "asking";
-  for (const id of workingAgentIds) agentModes[id] = "working";
-  const agentLabels: Record<string, string> = {};
+  for (const e of execs) if (e.state === "review_requested" && e.agent_id && !e.playbook.startsWith("video.") && isLatest(execs, e)) { agentModes[e.agent_id] = "asking"; agentLabels[e.agent_id] = "Ready for you"; }
+  for (const id of workingAgentIds) { agentModes[id] = "working"; agentLabels[id] = "Answering"; }
+  for (const e of running) if (e.agent_id) { const st = e.steps[e.steps.length - 1]?.stage ?? "request"; agentModes[e.agent_id] = STEP_MODE[st] ?? "working"; agentLabels[e.agent_id] = STEP_LABEL[st] ?? "Working"; }
   for (const f of campaignFloor) { agentModes[f.agent_id] = f.mode; agentLabels[f.agent_id] = f.label; if (["working", "inspecting", "thinking", "reviewing"].includes(f.mode)) workingAgentIds.add(f.agent_id); }
 
+  const go = (v: string, projectId?: string | null) => {
+    if (projectId) localStorage.setItem(`studio-os.room.${v}.project`, projectId);
+    if (v !== "settings") setSettingsTab(undefined);
+    if (VIEWS.includes(v)) setView(v as ViewId);
+  };
+  const jobs = execs.map((e) => toJob(e, data.agents));
+  const ready = execs.filter((e) => e.state === "review_requested" && !e.playbook.startsWith("video.") && isLatest(execs, e));
+  const busyIn = (room: string) => data.agents.some((a) => a.department === room && isBusy(agentModes[a.id] ?? ""));
+  const roomColor = (id: string) => DEPARTMENTS.find((d) => d.id === id)?.color ?? "#2350e8";
+  const items: NavItem[] = [
+    { id: "studio", label: "My studio", icon: <Icon name="studio" />, tone: "#2350e8", badge: ready.length, badgeLabel: `${ready.length} ready for you` },
+    { id: "agenda", label: "Agenda", icon: <Icon name="calendar" />, tone: "#d14a4a" },
+    { id: "rooms", label: "Rooms", icon: <Icon name="workspace" />, tone: "#7a58d6", live: !MAKING_ROOMS.includes(view) && view !== "rooms" && MAKING_ROOMS.some(busyIn), children: MAKING_ROOMS.map((id) => ({ id, label: DEPARTMENTS.find((d) => d.id === id)!.name, icon: <Icon name={{ game: "play", video: "camera", app: "code", design: "edit", media: "send" }[id]!} size={13} />, tone: roomColor(id), live: busyIn(id) })) },
+    { id: "clients", label: "Clients", icon: <Icon name="user" />, tone: "#3f8f57", live: busyIn("clients") },
+    { id: "ai", label: "AI Lab", icon: <Icon name="lab" />, tone: "#2f7fc4", live: busyIn("ai") },
+  ];
+  const ctx: StudioCtx = { data, execs, jobs, modes: agentModes, office, reload, reloadExecs, toast: showToast, ask, go, openJob: setOpenJobId };
+  const leaf = nextEvent ? new Date(`${nextEvent.date}T12:00:00`) : null;
+
   return (
-    <div className="app">
-      <aside className="sidebar">
-        <div className="brand">
-          <div className="brand-mark">SO</div>
-          <div>
-            <div className="brand-name">Studio OS</div>
-            <div className="brand-sub">{data.settings.studio_name || "My Studio"}</div>
-          </div>
-        </div>
-        <NavButton id="studio" label="Studio" sprite="studio" active={view === "studio"} onClick={() => setView("studio")} badge={data.runs.filter((r) => r.status === "awaiting_approval").length} />
-        <div className="nav-label">Rooms</div>
-        {ROOM_NAV.map((item) => (
-          <NavButton key={item.id} id={item.id} label={item.label} sprite={item.id} color={DEPARTMENTS.find((d) => d.id === item.id)?.color} active={view === item.id} onClick={() => setView(item.id)} working={data.agents.some((a) => a.department === item.id && workingAgentIds.has(a.id))} />
-        ))}
-        <div className="nav-spacer" />
-        <NavButton id="settings" label="Settings" sprite="settings" active={view === "settings"} onClick={() => setView("settings")} separated />
-        <div className="sidebar-footer">
-          Local-first, on this machine
-          <br />{appVersion ? `v${appVersion}` : ""}
-        </div>
-      </aside>
-
-      <main className="main">
-        {view === "studio" && (
-          <StudioHome
-            data={data}
-            activeRuns={activeRuns}
-            workingAgentIds={workingAgentIds}
-            agentModes={agentModes}
-            agentLabels={agentLabels}
-            office={office}
-            selectedDept={selectedDept}
-            setSelectedDept={setSelectedDept}
-            selectedAgent={selectedAgent}
-            setSelectedAgent={setSelectedAgent}
-            onReload={reload}
-            showToast={showToast}
-            enterRoom={(id, pid) => {
-              if (pid) localStorage.setItem(`studio-os.room.${id}.project`, pid);
-              setView(id as ViewId);
-            }}
-          />
-        )}
-        {DEPARTMENTS.some((d) => d.id === view) && (
-          <RoomView key={view} room={view} data={data} activeRuns={activeRuns} workingAgentIds={workingAgentIds} onReload={reload} showToast={showToast} />
-        )}
-        {view === "settings" && <SettingsView data={data} onReload={reload} showToast={showToast} />}
-      </main>
-
-      {toast && <div className={`toast ${toast.error ? "error" : ""}`}>{toast.msg}</div>}
-    </div>
+    <StudioProvider value={ctx}>
+      <div className="app">
+        <SideNav
+          mark={<span className="brand-mark" aria-hidden="true">SO</span>}
+          name={<><b>Studio</b> OS</>}
+          items={items}
+          active={view}
+          onSelect={go}
+          next={nextEvent && leaf ? { month: leaf.toLocaleDateString("en-GB", { month: "short" }).toLowerCase(), day: String(leaf.getDate()), title: nextEvent.title, when: `${dayWord(nextEvent.date)} ${timeOf(nextEvent.notes)}`.trim(), onOpen: () => go("agenda") } : null}
+          settings={{ id: "settings", label: "Settings", icon: <Icon name="settings" /> }}
+          theme={{ dark: theme.theme === "dark", onToggle: theme.toggle, label: theme.theme === "dark" ? "Use the light theme" : "Use the dark theme" }}
+          update={updates.available ? { label: `New version ${updates.available.version}`, onOpen: () => { setSettingsTab("about"); setView("settings"); } } : null}
+          footer={<>{appVersion && <>Version {appVersion}<br /></>}{data.settings.studio_name || "My Studio"}</>}
+        />
+        <main className="main">
+          {view === "studio" && <HomeView activeRuns={activeRuns} workingAgentIds={workingAgentIds} agentLabels={agentLabels} />}
+          {view === "agenda" && <AgendaView />}
+          {view === "rooms" && <RoomsView />}
+          {DEPARTMENTS.some((d) => d.id === view) && <RoomView key={view} room={view} data={data} activeRuns={activeRuns} workingAgentIds={workingAgentIds} onReload={reload} showToast={showToast} />}
+          {view === "settings" && <SettingsView key={settingsTab ?? "general"} initialTab={settingsTab} updates={updates} data={data} onReload={reload} showToast={showToast} />}
+        </main>
+        <AskDock hidden={view === "studio"} />
+        {openJobId && <JobSheet id={openJobId} onClose={() => setOpenJobId(null)} />}
+        {toast && <div className={`toast ${toast.error ? "error" : ""}`} role={toast.error ? "alert" : "status"}>{toast.msg}</div>}
+      </div>
+    </StudioProvider>
   );
 }

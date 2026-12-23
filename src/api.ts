@@ -11,7 +11,7 @@ export const api = {
     client_id?: string | null;
     description?: string;
     priority?: string;
-  }) => invoke("create_project", p),
+  }) => invoke("create_project", { name: p.name, department: p.department, clientId: p.client_id ?? null, description: p.description ?? "", priority: p.priority ?? "medium" }),
 
   updateProject: (p: {
     id: string;
@@ -21,7 +21,7 @@ export const api = {
     client_id?: string | null;
     description?: string;
     priority?: string;
-  }) => invoke("update_project", p),
+  }) => invoke("update_project", { ...p, clientId: p.client_id }),
 
   deleteProject: (id: string) => invoke("delete_project", { id }),
 
@@ -31,7 +31,7 @@ export const api = {
     description?: string;
     priority?: string;
     assigned_agent?: string | null;
-  }) => invoke("create_task", t),
+  }) => invoke("create_task", { projectId: t.project_id, title: t.title, description: t.description ?? "", priority: t.priority ?? "medium", assignedAgent: t.assigned_agent ?? null }),
 
   updateTask: (t: {
     id: string;
@@ -40,12 +40,13 @@ export const api = {
     status?: string;
     priority?: string;
     assigned_agent?: string | null;
-  }) => invoke("update_task", t),
+    due?: string;
+  }) => invoke("update_task", { ...t, assignedAgent: t.assigned_agent }),
 
   deleteTask: (id: string) => invoke("delete_task", { id }),
 
   createClient: (c: { name: string; company?: string; email?: string; notes?: string }) =>
-    invoke("create_client", c),
+    invoke("create_client", { company: "", email: "", notes: "", ...c }),
 
   updateClient: (c: {
     id: string;
@@ -58,7 +59,7 @@ export const api = {
 
   deleteClient: (id: string) => invoke("delete_client", { id }),
 
-  createIdea: (i: { title: string; body?: string; tags?: string }) => invoke("create_idea", i),
+  createIdea: (i: { title: string; body?: string; tags?: string }) => invoke("create_idea", { body: "", tags: "", ...i }),
 
   updateIdea: (i: { id: string; status?: string; title?: string; body?: string }) =>
     invoke("update_idea", i),
@@ -66,27 +67,27 @@ export const api = {
   deleteIdea: (id: string) => invoke("delete_idea", { id }),
 
   createCalendarEvent: (e: { title: string; date: string; kind?: string; notes?: string }) =>
-    invoke("create_calendar_event", e),
+    invoke("create_calendar_event", { kind: "milestone", notes: "", ...e }),
 
   deleteCalendarEvent: (id: string) => invoke("delete_calendar_event", { id }),
 
   updateSetting: (key: string, value: string) => invoke("update_setting", { key, value }),
 
   runAgentTask: (agent_id: string, task_id?: string | null, project_id?: string | null) =>
-    invoke<string>("run_agent_task", { agent_id, task_id: task_id ?? null, project_id: project_id ?? null }),
+    invoke<string>("run_agent_task", { agentId: agent_id, taskId: task_id ?? null, projectId: project_id ?? null }),
 
 
   setSecret: (name: string, value: string) => invoke("set_secret", { name, value }),
   deleteSecret: (name: string) => invoke("delete_secret", { name }),
-  approveRun: (run_id: string, approve: boolean) => invoke("approve_run", { run_id, approve }),
+  approveRun: (run_id: string, approve: boolean) => invoke("approve_run", { runId: run_id, approve }),
 
-  setAgentStatus: (agent_id: string, status: string) => invoke("set_agent_status", { agent_id, status }),
+  setAgentStatus: (agent_id: string, status: string) => invoke("set_agent_status", { agentId: agent_id, status }),
 
   clearSampleData: () => invoke("clear_sample_data"),
 
   getWorkspaceSessions: () => invoke<AgentSession[]>("get_workspace_sessions"),
 
-  setAgentAutonomy: (agent_id: string, level: number) => invoke("set_agent_autonomy", { agent_id, level }),
+  setAgentAutonomy: (agent_id: string, level: number) => invoke("set_agent_autonomy", { agentId: agent_id, level }),
 
   // Settings
   appInfo: () => invoke<any>("app_info"),
@@ -144,6 +145,11 @@ export const api = {
   officeAllowExecutor: (id: string, allow: boolean) => invoke<void>("office_allow_executor", { id, allow }),
   execList: (department: string | null, projectId: string | null) => invoke<any[]>("exec_list", { department, projectId, limit: 30 }),
   execReview: (id: string, decision: "approved" | "rejected", note: string | null) => invoke<any>("exec_review", { id, decision, note }),
+  execCancel: (id: string) => invoke<boolean>("exec_cancel", { id }),
+  execRetry: (id: string, model?: string | null) => invoke<any>("exec_retry", { id, model: model ?? null }),
+  execRevise: (id: string, note: string) => invoke<any>("exec_revise", { id, note }),
+  conductorUndo: (messageId: string, index: number) => invoke<void>("conductor_undo", { messageId, index }),
+  conductorStart: (messageId: string, index: number, model?: string | null) => invoke<any>("conductor_start", { messageId, index, model: model ?? null }),
   execScreenshot: (path: string) => invoke<string>("exec_screenshot", { path }),
   capabilitiesList: () => invoke<any>("capabilities_list"),
   capabilityTest: (id: string) => invoke<any>("capability_test", { id }),

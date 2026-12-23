@@ -67,6 +67,50 @@ pub struct CmdOut {
     pub ms: u128,
 }
 
+thread_local! {
+    /// The run this thread is doing, so a person's Stop reaches whatever program is open.
+    static CURRENT: std::cell::RefCell<Option<Arc<lab::RunCtl>>> = const { std::cell::RefCell::new(None) };
+}
+
+fn controls() -> &'static std::sync::Mutex<std::collections::HashMap<String, Arc<lab::RunCtl>>> {
+    static C: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, Arc<lab::RunCtl>>>> = std::sync::OnceLock::new();
+    C.get_or_init(Default::default)
+}
+
+fn current_ctl() -> Arc<lab::RunCtl> {
+    CURRENT.with(|c| c.borrow().clone()).unwrap_or_default()
+}
+
+fn stopped() -> bool {
+    current_ctl().cancel.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+const STOPPED: &str = "Stopped by you.";
+/// Work that uses a model runs two at a time: more would only make a 16 GB Mac swap.
+const MAX_PARALLEL: usize = 2;
+
+struct Slot;
+impl Slot {
+    fn count() -> &'static std::sync::Mutex<usize> {
+        static N: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
+        &N
+    }
+    fn try_take() -> Option<Slot> {
+        let mut n = Slot::count().lock().ok()?;
+        (*n < MAX_PARALLEL).then(|| {
+            *n += 1;
+            Slot
+        })
+    }
+}
+impl Drop for Slot {
+    fn drop(&mut self) {
+        if let Ok(mut n) = Slot::count().lock() {
+            *n -= 1;
+        }
+    }
+}
+
 pub fn run_cmd(cwd: &Path, bin: &Path, args: &[&str], secs: u64) -> Result<CmdOut, String> {
     let start = Instant::now();
     let mut child = Command::new(bin).args(args).current_dir(cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("cannot start {}: {e}", bin.display()))?;
@@ -85,6 +129,11 @@ pub fn run_cmd(cwd: &Path, bin: &Path, args: &[&str], secs: u64) -> Result<CmdOu
     let code = loop {
         match child.try_wait().map_err(|e| e.to_string())? {
             Some(st) => break st.code(),
+            None if stopped() => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
             None if start.elapsed() > Duration::from_secs(secs) => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -178,11 +227,15 @@ fn choose_model_base(conn: &Connection, p: &Profile, forced: Option<&str>) -> Ch
         }
         return Choice { model: Some(f.to_string()), approval: None, warnings: w, considered, reason: format!("{f} was chosen by a person for this run.") };
     }
-    if let Some(mut ch) = crate::office::executor_choice(conn, p) {
-        ch.considered = considered;
-        return ch;
-    }
     let need = min_score(p.complexity);
+    // Client work that a model on this Mac can do well enough stays here, without a question.
+    let private = p.sensitive && cands.iter().any(|c| c.locality == "local" && ctx_ok(&c.model_ref) && c.mean_score.unwrap_or(0.0) >= need);
+    if !private {
+        if let Some(mut ch) = crate::office::executor_choice(conn, p) {
+            ch.considered = considered;
+            return ch;
+        }
+    }
     let mut local: Vec<&Candidate> = cands.iter().filter(|c| c.locality == "local" && ctx_ok(&c.model_ref)).collect();
     let mut remote: Vec<&Candidate> = cands.iter().filter(|c| c.locality != "local" && c.free && ctx_ok(&c.model_ref)).collect();
     local.sort_by(|a, b| rank(b, lat(&b.model_ref), p.complexity).partial_cmp(&rank(a, lat(&a.model_ref), p.complexity)).unwrap());
@@ -203,7 +256,7 @@ fn choose_model_base(conn: &Connection, p: &Profile, forced: Option<&str>) -> Ch
         let approval = json!({
             "model": r.model_ref, "locality": r.locality, "benchmark": r.mean_score, "free": true,
             "local_model": best_local.map(|c| c.model_ref.clone()), "local_benchmark": best_local.and_then(|c| c.mean_score),
-            "why": format!("Best local benchmark is {lscore}; this {} task needs {:.0}. {} is free, scored {:.0}, and is remote: it would receive the project context below.", p.complexity, need, r.model_ref, r.mean_score.unwrap_or(0.0)),
+            "why": format!("The best model on this Mac scored {lscore} of 100 and this kind of work needs {need:.0}. {} is free, scored {:.0} and is remote: it would read what we know about this project.", r.model_ref, r.mean_score.unwrap_or(0.0)),
         });
         return Choice { model: None, approval: Some(approval), warnings, considered, reason: "A stronger remote model is needed and needs your approval.".into() };
     }
@@ -231,6 +284,17 @@ struct Playbook {
     complexity: &'static str,
 }
 
+const fn general(id: &'static str, department: &'static str) -> Playbook {
+    Playbook { id, department, title: "Studio work", summary: "Open request handled by a specialist of the room.", adapter: None, needs_input: true, sections: &[], complexity: "medium" }
+}
+
+impl Playbook {
+    /// Started from a sentence, never offered in a list.
+    fn open_request(&self) -> bool {
+        self.id.starts_with("work.") || self.id == "code.change"
+    }
+}
+
 const PLAYBOOKS: &[Playbook] = &[
     Playbook { id: "game.hub_status", department: "game", title: "Hub and repository status check", summary: "Reads the existing Hub queue, workers and pending reviews through the project's own tool, and the repository state. Writes nothing to the repository.", adapter: Some("cuentacolores"), needs_input: false, sections: &["Summary", "Hub and queue", "Repository state", "What needs a human decision", "Not checked"], complexity: "medium" },
     Playbook { id: "clients.report_analysis", department: "clients", title: "Analyse the client's reports", summary: "Analyses the approved reports and documents of this client (for example the SEO reports). Every number must come from them.", adapter: Some("folder"), needs_input: false, sections: &["Summary|Resumen", "Findings|Hallazgos", "Evidence|Evidencia", "Risks and open questions|Riesgos|Preguntas abiertas", "Suggested next steps|Siguientes pasos|Próximos pasos|Proximos pasos"], complexity: "high" },
@@ -239,11 +303,21 @@ const PLAYBOOKS: &[Playbook] = &[
     Playbook { id: "design.skill_review", department: "design", title: "Review with a Criterio skill", summary: "Runs one Criterio skill (critique, accessibility, design system and others) as a method on the material you paste or a URL. Output must follow the skill's own output format.", adapter: None, needs_input: true, sections: &[], complexity: "high" },
     Playbook { id: "video.creative_plan", department: "video", title: "Campaign creative plan", summary: "Proposes the pieces of a video campaign from the brief, the technical inventory and approved client knowledge. Runs from a campaign. Nothing is edited or published.", adapter: None, needs_input: false, sections: &["Summary", "Pieces", "Facts to verify", "Open questions"], complexity: "medium" },
     Playbook { id: "video.copy", department: "media", title: "Campaign social copy", summary: "Writes the captions and a proposed calendar for the approved pieces. Every figure is marked for verification. Runs from a campaign. Nothing is published.", adapter: None, needs_input: false, sections: &["Captions", "Calendar", "Facts to verify"], complexity: "medium" },
+    // Any other work a person asks for in plain words. Started by the conductor, not from a list.
+    general("work.studio", "studio"),
+    general("work.game", "game"),
+    general("work.video", "video"),
+    general("work.app", "app"),
+    general("work.design", "design"),
+    general("work.clients", "clients"),
+    general("work.media", "media"),
+    general("work.ai", "ai"),
+    Playbook { id: "code.change", department: "app", title: "Code change", summary: "Changes a copy of the project's repository and brings back the diff. The original is never touched.", adapter: None, needs_input: true, sections: &[], complexity: "high" },
     Playbook { id: "web.inspect", department: "design", title: "Inspect a website", summary: "Opens a URL in a headless browser, saves screenshots, and collects page facts (status, title, headings, images without alt text, links). No form is submitted.", adapter: None, needs_input: true, sections: &[], complexity: "low" },
 ];
 
 pub fn playbook_titles() -> Vec<&'static str> {
-    PLAYBOOKS.iter().filter(|p| p.complexity != "low").map(|p| p.title).collect()
+    PLAYBOOKS.iter().filter(|p| p.complexity != "low" && !p.open_request()).map(|p| p.title).collect()
 }
 
 fn playbook(id: &str) -> Option<&'static Playbook> {
@@ -254,7 +328,7 @@ fn find_url(text: &str) -> Option<String> {
     text.split_whitespace().map(|w| w.trim_matches(|c: char| "()<>\"',;".contains(c))).find(|w| w.starts_with("http://") || w.starts_with("https://")).map(String::from)
 }
 
-fn project_info(conn: &Connection, id: &str) -> Option<(String, String, Option<String>)> {
+pub(crate) fn project_info(conn: &Connection, id: &str) -> Option<(String, String, Option<String>)> {
     conn.query_row("SELECT name, adapter_kind, workspace_path FROM projects WHERE id = ?1", params![id], |r| Ok((r.get(0)?, r.get::<_, Option<String>>(1)?.unwrap_or_default(), r.get(2)?))).ok()
 }
 
@@ -263,7 +337,7 @@ pub fn exec_playbooks(db: State<Db>, department: String, project_id: Option<Stri
     let conn = db.0.lock().map_err(|e| e.to_string())?;
     let proj = project_id.as_deref().and_then(|p| project_info(&conn, p));
     let mut out = vec![];
-    for p in PLAYBOOKS.iter().filter(|p| p.department == department || (p.id == "web.inspect" && ["design", "clients", "media"].contains(&department.as_str()))) {
+    for p in PLAYBOOKS.iter().filter(|p| !p.open_request()).filter(|p| p.department == department || (p.id == "web.inspect" && ["design", "clients", "media"].contains(&department.as_str()))) {
         let mut blockers: Vec<String> = vec![];
         if let Some(a) = p.adapter {
             match &proj {
@@ -305,13 +379,36 @@ pub fn exec_playbooks(db: State<Db>, department: String, project_id: Option<Stri
 // ---------------------------------------------------------------------------------------
 
 fn emit_update(app: &tauri::AppHandle, id: &str) {
-    let row: Option<(String, Option<String>, String, Option<String>)> = app.state::<Db>().0.lock().ok().and_then(|c| c.query_row("SELECT department, agent_id, state, project_id FROM executions WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).ok());
-    if let Some((d, a, s, p)) = row {
-        let _ = app.emit("exec://update", json!({"id": id, "department": d, "agent_id": a, "state": s, "project_id": p}));
+    let row = app.state::<Db>().0.lock().ok().and_then(|c| {
+        c.query_row("SELECT department, agent_id, state, project_id, title, steps FROM executions WHERE id = ?1", [id], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, String>(2)?, r.get::<_, Option<String>>(3)?, r.get::<_, String>(4)?, r.get::<_, String>(5)?))
+        }).ok()
+    });
+    if let Some((d, a, s, p, t, steps)) = row {
+        let last = serde_json::from_str::<Vec<Value>>(&steps).ok().and_then(|v| v.last().cloned()).unwrap_or(Value::Null);
+        let _ = app.emit("exec://update", json!({"id": id, "department": d, "agent_id": a, "state": s, "project_id": p, "title": t, "stage": last["stage"], "stage_status": last["status"], "detail": last["detail"]}));
     }
 }
 
-fn step(app: &tauri::AppHandle, id: &str, stage: &str, status: &str, detail: &str) {
+/// A native notice when work ends and the person is looking at something else.
+fn tell(app: &tauri::AppHandle, id: &str, failed: bool) {
+    let away = app.get_webview_window("main").map(|w| !w.is_focused().unwrap_or(true)).unwrap_or(false);
+    if !away {
+        return;
+    }
+    let row = app.state::<Db>().0.lock().ok().and_then(|c| {
+        if db::get_setting(&c, "notify_done").as_deref() == Some("0") {
+            return None;
+        }
+        c.query_row("SELECT IFNULL(agent_name,'Studio'), title FROM executions WHERE id = ?1", [id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).ok()
+    });
+    if let Some((who, title)) = row {
+        use tauri_plugin_notification::NotificationExt;
+        let _ = app.notification().builder().title(if failed { format!("{who} could not finish") } else { format!("{who} has it ready") }).body(title).show();
+    }
+}
+
+pub(crate) fn step(app: &tauri::AppHandle, id: &str, stage: &str, status: &str, detail: &str) {
     if let Ok(conn) = app.state::<Db>().0.lock() {
         let cur: String = conn.query_row("SELECT steps FROM executions WHERE id = ?1", [id], |r| r.get(0)).unwrap_or_else(|_| "[]".into());
         let mut v: Vec<Value> = serde_json::from_str(&cur).unwrap_or_default();
@@ -330,12 +427,17 @@ fn set(app: &tauri::AppHandle, id: &str, sql: &str, p: &[&dyn rusqlite::ToSql]) 
 }
 
 fn fail(app: &tauri::AppHandle, id: &str, stage: &str, why: &str) {
+    let by_person = stopped();
+    let why = if by_person { STOPPED } else { why };
     step(app, id, stage, "failed", why);
     set(app, id, "UPDATE executions SET state='failed', error=?2, finished_at=?3 WHERE id=?1", &[&why, &now()]);
     if let Ok(conn) = app.state::<Db>().0.lock() {
         log_activity(&conn, project_of(&conn, id).as_deref(), "execution", id, "failed", "system", json!({"stage": stage, "why": why}));
     }
     emit_update(app, id);
+    if !by_person {
+        tell(app, id, true);
+    }
     let _ = app.emit("studio://data-changed", ());
 }
 
@@ -343,32 +445,63 @@ fn project_of(conn: &Connection, id: &str) -> Option<String> {
     conn.query_row("SELECT project_id FROM executions WHERE id = ?1", [id], |r| r.get(0)).ok().flatten()
 }
 
+/// What to start. Only the playbook is required; the rest refines an open request.
+#[derive(Default, Clone)]
+pub struct Order {
+    pub playbook: String,
+    pub project_id: Option<String>,
+    pub request: String,
+    /// A model a person picked or approved for this run.
+    pub model: Option<String>,
+    /// The specialist who does it. Default: the room's lead.
+    pub agent_id: Option<String>,
+    pub title: Option<String>,
+    pub complexity: Option<String>,
+    /// The execution whose deliverable this one changes.
+    pub revises: Option<String>,
+    /// The execution this one repeats (a retry, or a fixed playbook run again with a note).
+    pub follows: Option<String>,
+}
+
 #[tauri::command]
 pub fn exec_start(app: tauri::AppHandle, db: State<Db>, playbook_id: String, project_id: Option<String>, request: String, model_override: Option<String>) -> Result<Value, String> {
-    let pb = playbook(&playbook_id).ok_or("unknown playbook")?;
-    let request = request.trim().to_string();
+    let _ = &db;
+    start(&app, Order { playbook: playbook_id, project_id, request, model: model_override, ..Order::default() })
+}
+
+pub fn start(app: &tauri::AppHandle, o: Order) -> Result<Value, String> {
+    let db = app.state::<Db>();
+    let pb = playbook(&o.playbook).ok_or("unknown playbook")?;
+    let request = o.request.trim().to_string();
     if pb.needs_input && request.is_empty() {
         return Err("this playbook needs a request".into());
     }
     let id = uid();
-    let (agent_id, agent_name, proj_name, context_chars, sensitive);
+    let title = o.title.clone().filter(|t| !t.trim().is_empty()).unwrap_or_else(|| pb.title.to_string());
     let choice;
     {
         let conn = db.0.lock().map_err(|e| e.to_string())?;
         if let Some(a) = pb.adapter {
-            let (_, kind, _) = project_id.as_deref().and_then(|p| project_info(&conn, p)).ok_or("this playbook needs a project")?;
+            let (_, kind, _) = o.project_id.as_deref().and_then(|p| project_info(&conn, p)).ok_or("this playbook needs a project")?;
             if kind != a {
                 return Err(format!("this playbook needs a project with the {a} adapter"));
             }
         }
-        let lead: Option<(String, String)> = conn.query_row("SELECT id, name FROM agents WHERE lead_of = ?1", params![pb.department], |r| Ok((r.get(0)?, r.get(1)?))).ok();
-        agent_id = lead.as_ref().map(|l| l.0.clone());
-        agent_name = lead.map(|l| l.1).unwrap_or_else(|| "Studio".into());
-        proj_name = project_id.as_deref().and_then(|p| project_info(&conn, p)).map(|p| p.0);
-        sensitive = pb.department == "clients";
-        context_chars = 12_000;
+        let picked = o.agent_id.as_deref().and_then(|a| conn.query_row("SELECT id, name FROM agents WHERE id = ?1 AND enabled = 1", params![a], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).ok());
+        let lead: Option<(String, String)> = picked.or_else(|| conn.query_row("SELECT id, name FROM agents WHERE lead_of = ?1", params![pb.department], |r| Ok((r.get(0)?, r.get(1)?))).ok());
+        let agent_id = lead.as_ref().map(|l| l.0.clone());
+        let agent_name = lead.map(|l| l.1).unwrap_or_else(|| "Studio".into());
+        let client_project = o.project_id.as_deref().map(|p| is_client_project(&conn, p)).unwrap_or(false);
+        let sensitive = pb.department == "clients" || (pb.open_request() && client_project);
+        let complexity = match o.complexity.as_deref() { Some("low") => "low", Some("medium") => "medium", Some("high") => "high", _ => pb.complexity };
         let needs_model = !matches!(pb.id, "web.inspect");
-        choice = if needs_model { Some(choose_model(&conn, &Profile { complexity: pb.complexity, context_chars, sensitive }, model_override.as_deref())) } else { None };
+        choice = if pb.id == "code.change" {
+            Some(crate::delegate::code_model(&conn, sensitive, o.model.as_deref())?)
+        } else if needs_model {
+            Some(choose_model(&conn, &Profile { complexity, context_chars: 12_000, sensitive }, o.model.as_deref()))
+        } else {
+            None
+        };
         if let Some(c) = &choice {
             if let Some(a) = &c.approval {
                 // Nothing is created, nothing is sent. The person decides.
@@ -385,22 +518,107 @@ pub fn exec_start(app: tauri::AppHandle, db: State<Db>, playbook_id: String, pro
             "model_reason": choice.as_ref().map(|c| c.reason.clone()),
             "warnings": choice.as_ref().map(|c| c.warnings.clone()).unwrap_or_default(),
             "considered": choice.as_ref().map(|c| c.considered.clone()).unwrap_or_default(),
-            "complexity": pb.complexity,
+            "complexity": complexity,
+            "approved_model": o.model,
+            "revises": o.revises,
+            "follows": o.follows,
         });
         conn.execute(
             "INSERT INTO executions (id, project_id, department, agent_id, agent_name, playbook, title, request, state, plan, created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,'received',?9,?10)",
-            params![id, project_id, pb.department, agent_id, agent_name, pb.id, pb.title, request, plan.to_string(), now()],
+            params![id, o.project_id, pb.department, agent_id, agent_name, pb.id, title, request, plan.to_string(), now()],
         )
         .map_err(|e| e.to_string())?;
-        log_activity(&conn, project_id.as_deref(), "execution", &id, "requested", "human", json!({"playbook": pb.id, "agent": agent_name}));
+        log_activity(&conn, o.project_id.as_deref(), "execution", &id, "requested", "human", json!({"playbook": pb.id, "agent": agent_name}));
     }
-    let _ = proj_name;
-    step(&app, &id, "request", "done", &format!("{} requested: {}", pb.title, if request.is_empty() { "(no extra input)" } else { &request }));
-    let (a2, id2, project2) = (app.clone(), id.clone(), project_id.clone());
+    step(app, &id, "request", "done", &format!("{} requested: {}", pb.title, if request.is_empty() { "(no extra input)" } else { &request }));
+    let ctl = Arc::new(lab::RunCtl::default());
+    if let Ok(mut c) = controls().lock() {
+        c.insert(id.clone(), ctl.clone());
+    }
+    let (a2, id2, project2) = (app.clone(), id.clone(), o.project_id.clone());
     let model = choice.and_then(|c| c.model);
-    std::thread::spawn(move || run(a2, id2, pb, project2, request, model));
+    std::thread::spawn(move || {
+        CURRENT.with(|c| *c.borrow_mut() = Some(ctl));
+        run(a2, id2.clone(), pb, project2, request, model);
+        if let Ok(mut c) = controls().lock() {
+            c.remove(&id2);
+        }
+    });
     let conn = db.0.lock().map_err(|e| e.to_string())?;
     Ok(get(&conn, &id).unwrap_or(json!({"id": id})))
+}
+
+/// Client material: work on it stays on this machine unless a person says yes for that run.
+pub fn is_client_project(conn: &Connection, project_id: &str) -> bool {
+    conn.query_row("SELECT department = 'clients' OR client_id IS NOT NULL FROM projects WHERE id = ?1", params![project_id], |r| r.get(0)).unwrap_or(false)
+}
+
+/// Stops a run. The program it had open is closed and whatever it had written stays recorded.
+#[tauri::command]
+pub fn exec_cancel(id: String) -> bool {
+    match controls().lock().ok().and_then(|c| c.get(&id).cloned()) {
+        Some(ctl) => {
+            ctl.cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+            true
+        }
+        None => false,
+    }
+}
+
+pub fn running_ids() -> Vec<String> {
+    controls().lock().map(|c| c.keys().cloned().collect()).unwrap_or_default()
+}
+
+fn order_of(conn: &Connection, id: &str) -> Result<(Order, String), String> {
+    let e = get(conn, id).ok_or("this work no longer exists")?;
+    let text = |k: &str| e[k].as_str().map(String::from);
+    let state = text("state").unwrap_or_default();
+    Ok((Order {
+        playbook: text("playbook").unwrap_or_default(), project_id: text("project_id"), request: text("request").unwrap_or_default(),
+        model: e["plan"]["approved_model"].as_str().map(String::from), agent_id: text("agent_id"), title: text("title"),
+        complexity: e["plan"]["complexity"].as_str().map(String::from), revises: e["plan"]["revises"].as_str().map(String::from), follows: None,
+    }, state))
+}
+
+/// The same order again: after a failure, a stop or a restart of the app.
+#[tauri::command]
+pub fn exec_retry(app: tauri::AppHandle, id: String, model: Option<String>) -> Result<Value, String> {
+    let (mut o, state) = { let db = app.state::<Db>(); let c = db.0.lock().map_err(|e| e.to_string())?; order_of(&c, &id)? };
+    if state != "failed" {
+        return Err(format!("this work is {state}, there is nothing to retry"));
+    }
+    o.follows = Some(id);
+    if model.is_some() {
+        o.model = model;
+    }
+    start(&app, o)
+}
+
+/// "Shorter, and in Spanish": a new version from the previous one. The earlier version is kept.
+#[tauri::command]
+pub fn exec_revise(app: tauri::AppHandle, id: String, note: String) -> Result<Value, String> {
+    let note = note.trim().to_string();
+    if note.is_empty() {
+        return Err("say what to change".into());
+    }
+    let (mut o, state) = { let db = app.state::<Db>(); let c = db.0.lock().map_err(|e| e.to_string())?; order_of(&c, &id)? };
+    if !["review_requested", "approved", "rejected"].contains(&state.as_str()) {
+        return Err(format!("this work is {state}, there is no finished version to change"));
+    }
+    if !playbook(&o.playbook).map(|p| p.id.starts_with("work.")).unwrap_or(false) {
+        // Fixed playbooks and code changes run again with the note added to their request.
+        o.request = format!("{}\n\nChange requested: {note}", o.request);
+        o.follows = Some(id.clone());
+    } else {
+        o.request = note.clone();
+        o.revises = Some(id.clone());
+    }
+    let out = start(&app, o)?;
+    if state == "review_requested" && out.get("needs_model_approval").is_none() {
+        let db = app.state::<Db>();
+        let _ = exec_review(app.clone(), db, id, "rejected".into(), Some(format!("Replaced by a new version: {note}")));
+    }
+    Ok(out)
 }
 
 /// Chat can start real work: a clear work verb in a room whose lead has a playbook that fits the
@@ -424,16 +642,25 @@ pub fn work_intent(conn: &Connection, route: &Value, text: &str) -> Option<(&'st
     Some((pb, pid, text.to_string()))
 }
 
-/// Starts a playbook from chat. Same path as the Work tab, so the same checks and review apply.
+/// Starts a playbook from chat. Same path as everything else, so the same checks and review apply.
 pub fn start_from_chat(app: &tauri::AppHandle, playbook_id: &str, project_id: Option<String>, request: String, model: Option<String>) -> Result<Value, String> {
-    exec_start(app.clone(), app.state::<Db>(), playbook_id.to_string(), project_id, request, model)
+    start(app, Order { playbook: playbook_id.to_string(), project_id, request, model, ..Order::default() })
+}
+
+/// The room has open work (the operations team does not: it works at the reception).
+pub fn has_open_work(room: &str) -> bool {
+    PLAYBOOKS.iter().any(|p| p.department == room && p.id.starts_with("work."))
+}
+
+pub fn playbook_department(id: &str) -> Option<&'static str> {
+    playbook(id).map(|p| p.department)
 }
 
 pub fn playbook_title(id: &str) -> &'static str {
     playbook(id).map(|p| p.title).unwrap_or("work")
 }
 
-fn get(conn: &Connection, id: &str) -> Option<Value> {
+pub(crate) fn get(conn: &Connection, id: &str) -> Option<Value> {
     conn.query_row("SELECT id, project_id, department, agent_id, agent_name, playbook, title, request, state, steps, plan, deliverable, evidence, validation, review_status, review_note, reviewed_at, model_ref, tokens_in, tokens_out, cost, usage_source, wall_ms, error, created_at, started_at, finished_at FROM executions WHERE id = ?1", params![id], row_json).ok()
 }
 
@@ -503,19 +730,36 @@ pub fn recover(conn: &Connection) {
 // Runner
 // ---------------------------------------------------------------------------------------
 
-struct Ctx {
-    conn_project: Option<(String, String, Option<String>)>,
-    pack: String,
-    persona: String,
+pub(crate) struct Ctx {
+    pub conn_project: Option<(String, String, Option<String>)>,
+    pub pack: String,
+    pub persona: String,
 }
 
-fn deliverables_dir() -> PathBuf {
+pub(crate) fn deliverables_dir() -> PathBuf {
     let base = std::env::var_os("STUDIO_OS_DATA_DIR").map(PathBuf::from).unwrap_or_else(lab::app_dir_default);
     base.join("deliverables")
 }
 
 fn run(app: tauri::AppHandle, id: String, pb: &'static Playbook, project_id: Option<String>, request: String, model: Option<String>) {
     let started = Instant::now();
+    // Wait for a free place without blocking anything else; Stop works while waiting too.
+    let _slot = if model.is_some() {
+        let mut slot = Slot::try_take();
+        if slot.is_none() {
+            step(&app, &id, "queue", "running", "waiting for a free place");
+        }
+        while slot.is_none() && !stopped() {
+            std::thread::sleep(Duration::from_millis(300));
+            slot = Slot::try_take();
+        }
+        slot
+    } else {
+        None
+    };
+    if stopped() {
+        return fail(&app, &id, "queue", STOPPED);
+    }
     set(&app, &id, "UPDATE executions SET state='running', started_at=?2 WHERE id=?1", &[&now()]);
     emit_update(&app, &id);
     // Context
@@ -523,7 +767,10 @@ fn run(app: tauri::AppHandle, id: String, pb: &'static Playbook, project_id: Opt
         let state = app.state::<Db>();
         let Ok(conn) = state.0.lock() else { return };
         let pack = chat::build_pack(&conn, pb.department, project_id.as_deref(), &request);
-        let persona: String = conn.query_row("SELECT name || ', ' || role FROM agents WHERE lead_of = ?1", params![pb.department], |r| r.get(0)).unwrap_or_else(|_| "a studio specialist".into());
+        let persona: String = conn
+            .query_row("SELECT a.name || ', ' || a.role FROM executions e JOIN agents a ON a.id = e.agent_id WHERE e.id = ?1", params![id], |r| r.get(0))
+            .or_else(|_| conn.query_row("SELECT name || ', ' || role FROM agents WHERE lead_of = ?1", params![pb.department], |r| r.get(0)))
+            .unwrap_or_else(|_| "a studio specialist".into());
         step_sync(&conn, &id, "context", "done", &format!("{} context items assembled ({} characters). Only approved knowledge is included.", pack.used.len(), pack.text.len()));
         Ctx { conn_project: project_id.as_deref().and_then(|p| project_info(&conn, p)), pack: pack.text, persona }
     };
@@ -540,12 +787,15 @@ fn run(app: tauri::AppHandle, id: String, pb: &'static Playbook, project_id: Opt
             None => step(&app, &id, "memory", "skipped", "memory search found nothing relevant in approved knowledge"),
         }
     }
-    step(&app, &id, "specialist", "done", &format!("{} leads this work.", ctx.persona));
+    step(&app, &id, "specialist", "done", &format!("{} does this work.", ctx.persona));
     match &model {
         Some(m) => step(&app, &id, "provider", "done", &format!("model {m}")),
         None => step(&app, &id, "provider", "skipped", "no model: this playbook only uses tools"),
     }
     let result = match pb.id {
+        _ if stopped() => Err(("execution".into(), STOPPED.into())),
+        "code.change" => crate::delegate::code_change(&app, &id, &ctx, &request),
+        p if p.starts_with("work.") => crate::delegate::general(&app, &id, &ctx, &request, model.as_deref()),
         "game.hub_status" => game_hub_status(&app, &id, &ctx, model.as_deref()),
         "web.inspect" => web_inspect(&app, &id, &request),
         "design.skill_review" => design_skill_review(&app, &id, &ctx, &request, model.as_deref()),
@@ -554,6 +804,7 @@ fn run(app: tauri::AppHandle, id: String, pb: &'static Playbook, project_id: Opt
         _ => Err(("execution".into(), "no runner for this playbook".into())),
     };
     match result {
+        Ok(_) if stopped() => fail(&app, &id, "execution", STOPPED),
         Err((stage, why)) => fail(&app, &id, &stage, &why),
         Ok(out) => finish_ok(&app, &id, pb, out, started.elapsed().as_millis() as i64),
     }
@@ -566,18 +817,18 @@ fn step_sync(conn: &Connection, id: &str, stage: &str, status: &str, detail: &st
     let _ = conn.execute("UPDATE executions SET steps = ?2 WHERE id = ?1", params![id, Value::Array(v).to_string()]);
 }
 
-struct Output {
-    deliverable: String,
-    evidence: Vec<Value>,
+pub(crate) struct Output {
+    pub deliverable: String,
+    pub evidence: Vec<Value>,
     /// Text the deliverable is allowed to draw numbers and facts from.
-    source: String,
-    required: Vec<String>,
-    usage: (Option<i64>, Option<i64>, Option<f64>),
-    model: Option<String>,
-    extra_validation: Vec<Value>,
+    pub source: String,
+    pub required: Vec<String>,
+    pub usage: (Option<i64>, Option<i64>, Option<f64>),
+    pub model: Option<String>,
+    pub extra_validation: Vec<Value>,
 }
 
-type Res = Result<Output, (String, String)>;
+pub(crate) type Res = Result<Output, (String, String)>;
 
 fn finish_ok(app: &tauri::AppHandle, id: &str, pb: &Playbook, mut out: Output, wall_ms: i64) {
     step(app, id, "deliverable", "done", &format!("{} characters produced", out.deliverable.len()));
@@ -609,11 +860,12 @@ fn finish_ok(app: &tauri::AppHandle, id: &str, pb: &Playbook, mut out: Output, w
         log_activity(&conn, project_of(&conn, id).as_deref(), "execution", id, "delivered", "system", json!({"playbook": pb.id, "validation_ok": ok}));
     }
     emit_update(app, id);
+    tell(app, id, false);
     let _ = app.emit("studio://data-changed", ());
 }
 
 /// One model call with progress, falling back only to models the router already considered fit.
-fn call_model(app: &tauri::AppHandle, id: &str, model: &str, prompt: &str, secs: u64) -> Result<lab::Trace, (String, String)> {
+pub(crate) fn call_model(app: &tauri::AppHandle, id: &str, model: &str, prompt: &str, secs: u64) -> Result<lab::Trace, (String, String)> {
     let rayito = app.state::<Db>().0.lock().map(|c| lab::rayito_url(&c)).unwrap_or_default();
     if model.starts_with("rayito/") && lab::ollama_version(&rayito).is_err() {
         return Err(("execution".into(), format!("Rayito (Ollama) is not reachable at {rayito}")));
@@ -628,8 +880,7 @@ fn call_model(app: &tauri::AppHandle, id: &str, model: &str, prompt: &str, secs:
     let dir = std::env::temp_dir().join(format!("studio_os_exec_{}", uid()));
     let _ = std::fs::create_dir_all(&dir);
     let perm = json!({"edit": "deny", "bash": "deny", "webfetch": "deny", "external_directory": "deny"});
-    let ctl = Arc::new(lab::RunCtl::default());
-    let tr = lab::exec_opencode_with(model, &rayito, prompt, &dir, secs, ctl, &|_, _| {}, Some(perm));
+    let tr = lab::exec_opencode_with(model, &rayito, prompt, &dir, secs, current_ctl(), &|_, _| {}, Some(perm));
     let _ = std::fs::remove_dir_all(&dir);
     if let Some(e) = &tr.error {
         return Err(("execution".into(), format!("{model} failed: {e}")));
@@ -641,7 +892,7 @@ fn call_model(app: &tauri::AppHandle, id: &str, model: &str, prompt: &str, secs:
     Ok(tr)
 }
 
-const HOUSE_RULES: &str = "RULES\n- Reply in the language of the request.\n- Use only the material given. If something is not in it, write that it is unknown or mark it [TODO]. Never invent numbers, dates, prices, names or results.\n- Keep statuses distinct (Implemented, Tested, Approved, Proposed, In progress, Unknown). A claim in a document is not a verified result.\n- No emoji, no em dashes.\n- Use exactly the section headings requested, as markdown headings.\n- You cannot send, publish, commit or run anything. Write only what a person will review.\n";
+pub(crate) const HOUSE_RULES: &str = "RULES\n- Reply in the language of the request.\n- Use only the material given. If something is not in it, write that it is unknown or mark it [TODO]. Never invent numbers, dates, prices, names or results.\n- Keep statuses distinct (Implemented, Tested, Approved, Proposed, In progress, Unknown). A claim in a document is not a verified result.\n- No emoji, no em dashes.\n- Use exactly the section headings requested, as markdown headings.\n- You cannot send, publish, commit or run anything. Write only what a person will review.\n";
 
 // ---- Game Lab: Cuentacolores Hub and repository status ---------------------------------
 
@@ -741,7 +992,7 @@ pub fn hub_facts(status: &str, workers: &str, git: &str) -> String {
     out
 }
 
-fn repo_fingerprint(git: &Path, repo: &Path) -> String {
+pub(crate) fn repo_fingerprint(git: &Path, repo: &Path) -> String {
     run_cmd(repo, git, &["status", "--porcelain"], 20).map(|o| o.stdout).unwrap_or_default()
 }
 

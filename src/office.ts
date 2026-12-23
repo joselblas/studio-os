@@ -23,6 +23,9 @@ export function useOffice(agents: Agent[]) {
   const [modes, setModes] = useState<Record<string, string>>({});
   const awake = useRef<Set<string>>(new Set());
   const timers = useRef<Record<string, number>>({});
+  // Steps that start while someone is still waking up wait here. The verdict cancels them, or a
+  // quick check would leave a character busy for ever.
+  const late = useRef<number[]>([]);
   const agentsRef = useRef(agents);
   agentsRef.current = agents;
 
@@ -32,6 +35,8 @@ export function useOffice(agents: Agent[]) {
     if (!id) return;
     window.clearTimeout(timers.current[id]);
     setModes((p) => ({ ...p, [id]: m }));
+    // Checking something never lasts for ever: whoever forgot to say it ended goes back to idle.
+    thenIdle ??= m === "inspecting" ? 20000 : undefined;
     if (thenIdle) timers.current[id] = window.setTimeout(() => setModes((p) => ({ ...p, [id]: "idle" })), thenIdle);
   };
 
@@ -44,6 +49,9 @@ export function useOffice(agents: Agent[]) {
         setSnap(ev.payload);
         api.officeState().then((r: any) => { setModeState(r.mode); setAllowed(r.allowed ?? []); }).catch(() => {});
         if (ev.payload.phase !== "discovering") {
+          late.current.forEach((t) => window.clearTimeout(t));
+          late.current = [];
+          setModes((p) => Object.fromEntries(Object.entries(p).map(([k, m]) => [k, m === "inspecting" ? "idle" : m])));
           // Everyone who never got a task wakes up now; Nora announces the verdict.
           for (const a of agentsRef.current) {
             if (!awake.current.has(a.id)) { awake.current.add(a.id); setFor(a.name, "waking", 1400); }
@@ -59,7 +67,7 @@ export function useOffice(agents: Agent[]) {
         if (!awake.current.has(id) && state !== "waking") {
           awake.current.add(id);
           setFor(agent, "waking", 1200);
-          window.setTimeout(() => setFor(agent, target, target === "thinking" || target === "failed" ? 2800 : undefined), 1250);
+          late.current.push(window.setTimeout(() => setFor(agent, target, target === "thinking" || target === "failed" ? 2800 : undefined), 1250));
         } else {
           if (state === "waking") awake.current.add(id);
           setFor(agent, target, target === "thinking" ? 2800 : target === "failed" ? 6000 : target === "waking" ? 1400 : undefined);

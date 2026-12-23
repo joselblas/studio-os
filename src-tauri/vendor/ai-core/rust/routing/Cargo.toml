@@ -1,0 +1,12 @@
+[package]
+name = "ai-core-routing"
+version = "0.1.0"
+edition = "2021"
+description = "AI Core OS: turns a plain sentence (Spanish or English) into actions, and orders models by policy"
+license = "MIT"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+regex = { workspace = true }

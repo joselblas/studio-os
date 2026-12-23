@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
-import { check, type Update } from "@tauri-apps/plugin-updater";
-import { relaunch } from "@tauri-apps/plugin-process";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api } from "../api";
+import { Markdown } from "../components/Markdown";
+import type { Updates } from "../update";
 import type { Bootstrap } from "../types";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 interface Props {
+  initialTab?: string;
+  updates: Updates;
   data: Bootstrap;
   onReload: () => Promise<void>;
   showToast: (msg: string, error?: boolean) => void;
@@ -73,8 +75,8 @@ function Status({ loading, error, onRetry }: { loading: boolean; error: string |
 
 type Save = (key: string, value: string, msg?: string) => Promise<void>;
 
-export function SettingsView({ data, onReload, showToast }: Props) {
-  const [tab, setTab] = useState<TabId>("general");
+export function SettingsView({ data, onReload, showToast, initialTab, updates }: Props) {
+  const [tab, setTab] = useState<TabId>((initialTab as TabId) ?? "general");
   const s = data.settings;
 
   const save: Save = async (key, value, msg) => {
@@ -110,7 +112,7 @@ export function SettingsView({ data, onReload, showToast }: Props) {
         {tab === "agents" && <AgentsTab data={data} s={s} save={save} onReload={onReload} showToast={showToast} />}
         {tab === "usage" && <UsageTab />}
         {tab === "workspace" && <Workspace onReload={onReload} showToast={showToast} save={save} />}
-        {tab === "about" && <About showToast={showToast} />}
+        {tab === "about" && <About updates={updates} />}
       </div>
     </div>
   );
@@ -122,7 +124,7 @@ function General({ s, save }: { s: Record<string, string>; save: Save }) {
   return (
     <>
       <h3>Studio</h3>
-      <Row title="Studio name" desc="Shown in the sidebar.">
+      <Row title="Studio name" desc="Shown at the foot of the menu.">
         <div style={{ display: "flex", gap: 8, width: 260 }}>
           <input aria-label="Studio name" value={name} onChange={(e) => setName(e.target.value)} />
           <button className="btn small primary" onClick={() => save("studio_name", name.trim() || "My Studio", "Studio name saved")}>
@@ -130,8 +132,15 @@ function General({ s, save }: { s: Record<string, string>; save: Save }) {
           </button>
         </div>
       </Row>
+      <h3>Notices</h3>
+      <Row title="Tell me when work is ready" desc="A macOS notice when someone finishes and you are in another app.">
+        <div className="segmented">
+          <button className={s.notify_done !== "0" ? "active" : ""} onClick={() => save("notify_done", "1", "Notices on")}>On</button>
+          <button className={s.notify_done === "0" ? "active" : ""} onClick={() => save("notify_done", "0", "Notices off")}>Off</button>
+        </div>
+      </Row>
       <h3>Updates</h3>
-      <Row title="Check for updates on launch" desc="Looks for a new signed release when the app starts. It only notifies; nothing is installed without you. Manual check and install are in About.">
+      <Row title="Check for updates on launch" desc="Looks for a new signed release when the app starts. The menu shows it; nothing is installed without you.">
         <div className="segmented">
           <button className={auto ? "active" : ""} onClick={() => save("auto_update_check", "1", "Update check on launch: on")}>
             On
@@ -491,124 +500,34 @@ function Workspace({ onReload, showToast, save }: { onReload: () => Promise<void
   );
 }
 
-type UpdState =
-  | { k: "idle" }
-  | { k: "checking" }
-  | { k: "uptodate" }
-  | { k: "available"; update: Update }
-  | { k: "downloading"; done: number; total: number | null }
-  | { k: "ready" }
-  | { k: "error"; msg: string };
-
-function describeUpdaterError(e: unknown): string {
-  const m = String(e);
-  if (/signature/i.test(m)) return `Update rejected: its signature could not be verified. Nothing was installed. (${m})`;
-  if (/fetch|network|request|connect|dns|status code|404|release json/i.test(m)) return `Could not reach the update server, or no release is published yet. (${m})`;
-  return m;
-}
-
-function About({ showToast }: { showToast: (m: string, e?: boolean) => void }) {
+function About({ updates }: { updates: Updates }) {
   const info = useLoad(() => api.appInfo());
-  const [st, setSt] = useState<UpdState>({ k: "idle" });
   const i = info.data;
-
-  const doCheck = async () => {
-    setSt({ k: "checking" });
-    try {
-      const u = await check();
-      setSt(u ? { k: "available", update: u } : { k: "uptodate" });
-    } catch (e) {
-      setSt({ k: "error", msg: describeUpdaterError(e) });
-    }
-  };
-
-  const install = async (u: Update) => {
-    let total: number | null = null;
-    let done = 0;
-    setSt({ k: "downloading", done: 0, total: null });
-    try {
-      await u.downloadAndInstall((ev) => {
-        if (ev.event === "Started") total = ev.data.contentLength ?? null;
-        if (ev.event === "Progress") done += ev.data.chunkLength;
-        setSt({ k: "downloading", done, total });
-      });
-      setSt({ k: "ready" });
-    } catch (e) {
-      setSt({ k: "error", msg: describeUpdaterError(e) });
-      showToast("Update failed", true);
-    }
-  };
-
+  const { state, available } = updates;
   return (
     <>
-      <Status loading={info.loading} error={info.error} onRetry={info.reload} />
-      {i && (
-        <>
-          <h3>Studio OS</h3>
-          <Row title="Version">
-            <span>{i.version}</span>
-          </Row>
-          <Row title="Commit">
-            <span>{i.commit ?? "unavailable"}</span>
-          </Row>
-          <Row title="Built">
-            <span>
-              {i.build_date || "unavailable"} · {i.profile}
-            </span>
-          </Row>
-          <Row title="Runtime">
-            <span>
-              Tauri {i.tauri} · {i.os} {i.arch}
-            </span>
-          </Row>
-          <Row title="Data folder">
-            <span className="lab-note">{i.data_dir}</span>
-          </Row>
-        </>
-      )}
-      <h3>Software update</h3>
-      <div className="setting-row" style={{ flexDirection: "column", alignItems: "stretch", gap: 10 }}>
-        {st.k === "idle" && <div className="lab-note">Updates are downloaded from GitHub Releases and verified against the signing key built into this app before installation.</div>}
-        {st.k === "checking" && <div className="lab-note">Checking for updates…</div>}
-        {st.k === "uptodate" && <div className="lab-note">You are on the latest version ({i?.version}).</div>}
-        {st.k === "available" && (
-          <div>
-            <b>Version {st.update.version} is available.</b>
-            {st.update.body && <div className="lab-pre">{st.update.body}</div>}
-          </div>
+      <h3>Studio OS {i?.version ?? ""}</h3>
+      <div className="about-update">
+        {state.k === "checking" && <p>Looking for a new version…</p>}
+        {state.k === "uptodate" && <p>You have the latest version.</p>}
+        {state.k === "error" && <p className="lab-warn" role="alert">{state.msg}</p>}
+        {available && (
+          <>
+            <h2>Studio OS {available.version} is ready to install</h2>
+            {available.body && <div className="about-notes"><Markdown text={available.body} /></div>}
+          </>
         )}
-        {st.k === "downloading" && (
-          <div>
-            <div className="lab-note">Downloading… {st.total ? `${Math.min(100, Math.round((st.done / st.total) * 100))}%` : fmtBytes(st.done)}</div>
-            <div className="lab-bar">
-              <div style={{ width: st.total ? `${Math.min(100, (st.done / st.total) * 100)}%` : "30%", background: "var(--accent)" }} />
-            </div>
-          </div>
-        )}
-        {st.k === "ready" && <div className="lab-note">Update installed. Restart Studio OS to use it.</div>}
-        {st.k === "error" && (
-          <div className="lab-warn" role="alert">
-            {st.msg}
-          </div>
-        )}
-        <div style={{ display: "flex", gap: 8 }}>
-          {(st.k === "idle" || st.k === "uptodate" || st.k === "error") && (
-            <button className="btn small" onClick={doCheck}>
-              Check for updates
-            </button>
-          )}
-          {st.k === "available" && (
-            <button className="btn primary small" onClick={() => install(st.update)}>
-              Download and install
-            </button>
-          )}
-          {st.k === "ready" && (
-            <button className="btn primary small" onClick={() => relaunch()}>
-              Restart now
-            </button>
-          )}
+        {state.k === "downloading" && <><p>Downloading {state.total ? `${Math.min(100, Math.round((state.done / state.total) * 100))}%` : fmtBytes(state.done)}</p><div className="lab-bar"><div style={{ width: state.total ? `${Math.min(100, (state.done / state.total) * 100)}%` : "30%", background: "var(--blue)" }} /></div></>}
+        {state.k === "ready" && <p>Installed. Restart to use it; your work is saved.</p>}
+        <div>
+          {state.k === "ready" ? <button className="btn primary" onClick={() => void updates.restart()}>Restart now</button>
+            : available && state.k !== "downloading" ? <button className="btn primary" onClick={() => void updates.install()}>Download and install</button>
+              : state.k !== "downloading" && state.k !== "checking" && <button className="btn" onClick={() => void updates.look()}>Look for a new version</button>}
         </div>
+        <p className="lab-note">Each version is checked against the signing key inside the app before it is installed.</p>
       </div>
+      <Status loading={info.loading} error={info.error} onRetry={info.reload} />
+      {i && <p className="lab-note">Commit {i.commit ?? "unavailable"} · built {i.build_date || "unavailable"} · {i.profile} · Tauri {i.tauri} · {i.os} {i.arch}<br />Data: {i.data_dir}</p>}
     </>
   );
 }
